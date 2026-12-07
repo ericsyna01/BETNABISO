@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, OnInit } from '@angular/core';
+import { Component, computed, effect, inject, signal, OnInit, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -81,9 +81,9 @@ import { TypeLabelService } from '../../core/services/type-label.service';
                   </button>
                 }
                 @if (recording()) {
-                  <div class="ss-voice-recording">
+                  <div class="ss-voice-recording" [class.paused]="recordPaused()">
                     <span class="ss-rec-dot"></span>
-                    <span>Enregistrement… {{ recordTime() }}</span>
+                    <span>{{ recordPaused() ? 'En pause' : 'Enregistrement…' }} {{ recordTime() }}</span>
                     <button type="button" mat-icon-button (click)="stopRecording()" aria-label="Arrêter l'enregistrement">
                       <mat-icon>stop_circle</mat-icon>
                     </button>
@@ -97,6 +97,9 @@ import { TypeLabelService } from '../../core/services/type-label.service';
                       <mat-icon>close</mat-icon>
                     </button>
                   </div>
+                }
+                @if (recording() && recordPaused()) {
+                  <p class="ss-mic-error">Micro indisponible (page quittée, appel en cours ou micro utilisé par une autre application) : l'enregistrement reprendra dès votre retour.</p>
                 }
                 @if (micError()) {
                   <p class="ss-mic-error">{{ micError() }}</p>
@@ -229,6 +232,8 @@ import { TypeLabelService } from '../../core/services/type-label.service';
     }
     @keyframes ss-pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
     .ss-voice-recording button { margin-left: auto; color: #b91c1c; }
+    .ss-voice-recording.paused { background: #fff7ed; border-color: #fed7aa; color: #9a3412;
+      .ss-rec-dot { background: #ea580c; animation: none; } }
     .ss-voice-preview {
       display: flex; align-items: center; gap: 8px;
       background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 6px 8px;
@@ -241,7 +246,7 @@ import { TypeLabelService } from '../../core/services/type-label.service';
     .ss-footer { text-align: center; font-size: 11px; color: #b0bac9; margin: 20px 0 0; }
   `]
 })
-export class SelfServiceComponent implements OnInit {
+export class SelfServiceComponent implements OnInit, OnDestroy {
   private http    = inject(HttpClient);
   private route   = inject(ActivatedRoute);
   private fb      = inject(FormBuilder);
@@ -260,13 +265,16 @@ export class SelfServiceComponent implements OnInit {
   // se sent pas à l'aise pour décrire une panne par texte.
   recording     = signal(false);
   recordSeconds = signal(0);
+  recordPaused  = signal(false);
   audioUrl      = signal<string | null>(null);
   micError      = signal<string | null>(null);
   private audioBlob: Blob | null = null;
   private audioExt = 'webm';
   private mediaRecorder: MediaRecorder | null = null;
+  private micStream: MediaStream | null = null;
   private audioChunks: Blob[] = [];
   private recordTimerId: ReturnType<typeof setInterval> | null = null;
+  private onRecorderStopped: (() => void) | null = null;
 
   recordTime = computed(() => {
     const s = this.recordSeconds();
@@ -333,6 +341,7 @@ export class SelfServiceComponent implements OnInit {
     this.micError.set(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.micStream = stream;
       const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
       const mimeType = candidates.find(m => MediaRecorder.isTypeSupported?.(m)) ?? '';
       this.audioExt = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
@@ -340,15 +349,30 @@ export class SelfServiceComponent implements OnInit {
       this.audioChunks = [];
       this.mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) this.audioChunks.push(e.data); };
       this.mediaRecorder.onstop = () => {
-        stream.getTracks().forEach(t => t.stop());
+        this.stopMicStream();
         this.audioBlob = new Blob(this.audioChunks, { type: mimeType || 'audio/webm' });
         if (this.audioUrl()) URL.revokeObjectURL(this.audioUrl()!);
         this.audioUrl.set(URL.createObjectURL(this.audioBlob));
+        this.onRecorderStopped?.();
+        this.onRecorderStopped = null;
       };
+      // Sur mobile, quitter la page (appel, autre appli, écran verrouillé) ou
+      // perdre le micro coupe la piste sans erreur : MediaRecorder continue
+      // alors sans recevoir de son, ce qui laissait un fichier long dont seule
+      // la fin était audible. On met l'enregistrement en pause pendant ce temps.
+      const track = stream.getAudioTracks()[0];
+      if (track) {
+        track.onmute = () => this.pauseRecording();
+        track.onunmute = () => this.resumeRecording();
+        track.onended = () => { if (this.recording()) this.stopRecording(); };
+      }
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
       this.mediaRecorder.start();
       this.recording.set(true);
+      this.recordPaused.set(false);
       this.recordSeconds.set(0);
       this.recordTimerId = setInterval(() => {
+        if (this.recordPaused()) return;
         this.recordSeconds.update(s => s + 1);
         if (this.recordSeconds() >= 120) this.stopRecording(); // limite 2 min
       }, 1000);
@@ -357,10 +381,43 @@ export class SelfServiceComponent implements OnInit {
     }
   }
 
+  private onVisibilityChange = (): void => {
+    if (document.hidden) this.pauseRecording();
+    else if (!this.micStream?.getAudioTracks()[0]?.muted) this.resumeRecording();
+  };
+
+  private pauseRecording(): void {
+    if (this.mediaRecorder?.state === 'recording') this.mediaRecorder.pause();
+    if (this.recording()) this.recordPaused.set(true);
+  }
+
+  private resumeRecording(): void {
+    if (this.mediaRecorder?.state === 'paused') this.mediaRecorder.resume();
+    this.recordPaused.set(false);
+  }
+
   stopRecording(): void {
-    this.mediaRecorder?.stop();
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.mediaRecorder.stop();
     this.recording.set(false);
+    this.recordPaused.set(false);
     if (this.recordTimerId) { clearInterval(this.recordTimerId); this.recordTimerId = null; }
+  }
+
+  /** Comme stopRecording(), mais attend que le blob audio soit réellement prêt
+   *  (MediaRecorder.onstop est asynchrone) avant de continuer. */
+  private stopRecordingAndWait(): Promise<void> {
+    if (!this.recording() || !this.mediaRecorder) return Promise.resolve();
+    return new Promise(resolve => {
+      this.onRecorderStopped = resolve;
+      this.stopRecording();
+    });
+  }
+
+  /** Coupe réellement le micro (arrêt des pistes), au-delà du simple arrêt du MediaRecorder. */
+  private stopMicStream(): void {
+    this.micStream?.getTracks().forEach(t => t.stop());
+    this.micStream = null;
   }
 
   clearAudio(): void {
@@ -369,8 +426,19 @@ export class SelfServiceComponent implements OnInit {
     this.audioUrl.set(null);
   }
 
-  onSubmit(): void {
+  // Page publique accessible par QR code sur des terminaux parfois partagés :
+  // le micro ne doit jamais rester actif après qu'on quitte la page ou qu'on
+  // envoie le formulaire, même si l'utilisateur n'a pas cliqué "Arrêter".
+  ngOnDestroy(): void {
+    if (this.recordTimerId) clearInterval(this.recordTimerId);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.mediaRecorder.stop();
+    this.stopMicStream();
+  }
+
+  async onSubmit(): Promise<void> {
     if (this.form.invalid) return;
+    await this.stopRecordingAndWait();
     if (!this.hasContent()) {
       this.error.set('Décrivez le problème par écrit ou par message vocal');
       return;
