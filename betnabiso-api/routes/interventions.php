@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../platform-settings.php';
 $current = requireAuth();
 $m       = method();
 $db      = getDB();
@@ -371,6 +372,14 @@ if ($m === 'POST') {
     $newId   = $b['id'] ?? bin2hex(random_bytes(16));
     $techId  = ($current['role'] === 'technicien') ? $current['user_id'] : ($b['technicienId'] ?? null);
     $techNom = ($current['role'] === 'technicien') ? ($current['prenom'] . ' ' . $current['nom']) : ($b['technicienNom'] ?? null);
+    // Permissions pilotées par le super admin (Administration › Permissions)
+    if ($techId !== null && trim((string)$techId) === trim($current['user_id'])) {
+        if (!canAutoIntervention(getPlatformSettings($db), $current)) {
+            respond(403, ['error' => "Les auto-interventions ne sont pas autorisées pour votre rôle. Demandez au super admin de les activer."]);
+        }
+    } else {
+        enforceSuperadminTarget($db, $current, $techId);
+    }
     $db->prepare(
         'INSERT INTO interventions (id,"agentId","agentNom","agentZone","technicienId","technicienNom",
          "assignedById","assignedByNom","assignedAt",priorite,"datePlanifiee",type,"dateDebut",
@@ -437,6 +446,10 @@ if ($m === 'PUT' && $id) {
     if (!$isOwner && !$isAdmin) respond(403, ['error' => 'Interdit']);
     enforceInterventionZone($current, $zoneRow['agentzone'] ?? $zoneRow['agentZone'] ?? null);
     $b = body();
+    if ($isAdmin && array_key_exists('technicienId', $b)
+        && trim((string)$b['technicienId']) !== trim($existing['technicienid'] ?? $existing['technicienId'] ?? '')) {
+        enforceSuperadminTarget($db, $current, $b['technicienId']);
+    }
     $fields = []; $vals = [];
     $dateFields = ['assignedAt','datePlanifiee','dateDebut','dateFin','deplacementRequestedAt'];
     // Un technicien ne peut faire avancer que SA PROPRE intervention (prise en
@@ -538,6 +551,7 @@ if ($m === 'PATCH' && $id) {
     } elseif ($action === 'assign') {
         requireRole(['superadmin', 'admin', 'support'], $current);
         enforceInterventionZone($current, $interventionZone);
+        enforceSuperadminTarget($db, $current, $b['technicienId'] ?? null);
         $db->prepare(
             'UPDATE interventions SET "technicienId"=?,"technicienNom"=?,"assignedById"=?,"assignedByNom"=?,"assignedAt"=NOW(),statut=?,priorite=?,"datePlanifiee"=? WHERE id=?'
         )->execute([
@@ -548,6 +562,7 @@ if ($m === 'PATCH' && $id) {
     } elseif ($action === 'reassign') {
         requireRole(['superadmin', 'admin', 'support'], $current);
         enforceInterventionZone($current, $interventionZone);
+        enforceSuperadminTarget($db, $current, $b['technicienId'] ?? null);
         // Lire l'ancien technicien + date d'affectation avant la mise à jour
         $stmtOld = $db->prepare(
             'SELECT "technicienId" AS fromtechid, "technicienNom" AS fromtechnom,

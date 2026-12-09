@@ -12,6 +12,7 @@ import { Intervention, TechMonthlyStats } from '../../core/models/intervention.m
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { SettingsService } from '../../core/services/settings.service';
 
 interface EscaladeItem { id: string; agentNom: string; agentZone: string; statut: string; dureeH: number; }
 
@@ -127,9 +128,11 @@ interface EscaladeItem { id: string; agentNom: string; agentZone: string; statut
               </mat-card-header>
               <mat-card-content>
                 <div class="quick-actions">
-                  <a mat-stroked-button routerLink="/interventions/new" class="quick-btn">
-                    <mat-icon>add_circle</mat-icon> Nouvelle intervention
-                  </a>
+                  @if (settingsSvc.canAutoIntervention()) {
+                    <a mat-stroked-button routerLink="/interventions/new" class="quick-btn">
+                      <mat-icon>add_circle</mat-icon> Nouvelle intervention
+                    </a>
+                  }
                   <a mat-stroked-button routerLink="/interventions" class="quick-btn">
                     <mat-icon>list</mat-icon> Mes interventions
                   </a>
@@ -261,7 +264,7 @@ interface EscaladeItem { id: string; agentNom: string; agentZone: string; statut
               </mat-card-header>
               <mat-card-content>
                 <div class="quick-actions">
-                  @if (!auth.isChauffeur() && !auth.isSupport()) {
+                  @if (!auth.isChauffeur() && settingsSvc.canAutoIntervention()) {
                     <a mat-stroked-button routerLink="/interventions/new" class="quick-btn">
                       <mat-icon>add_circle</mat-icon> Nouvelle intervention
                     </a>
@@ -647,6 +650,7 @@ interface EscaladeItem { id: string; agentNom: string; agentZone: string; statut
   `]
 })
 export class DashboardComponent implements OnInit {
+  settingsSvc = inject(SettingsService);
   auth = inject(AuthService);
   private agentSvc = inject(AgentService);
   private interventionSvc = inject(InterventionService);

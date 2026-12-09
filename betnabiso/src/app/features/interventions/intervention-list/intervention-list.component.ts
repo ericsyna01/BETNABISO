@@ -30,6 +30,7 @@ import { StarRatingDialogComponent, StarRatingDialogData, StarRatingResult } fro
 import { KanbanComponent } from '../kanban/kanban.component';
 import { DateRangeFilterComponent, DateRangeValue } from '../../../shared/components/date-range-filter/date-range-filter.component';
 import { AttenteBadgeComponent, AttenteFlowService, attenteARelancer } from '../../../shared/components/attente/attente';
+import { SettingsService } from '../../../core/services/settings.service';
 
 @Component({
   selector: 'app-affecter-chauffeur-dialog',
@@ -176,9 +177,11 @@ export class DeplacementDialogComponent {
             <button mat-stroked-button (click)="exportPdf()">
               <mat-icon>picture_as_pdf</mat-icon> PDF
             </button>
-            <a mat-raised-button color="primary" routerLink="/interventions/new">
-              <mat-icon>add</mat-icon> Nouvelle intervention
-            </a>
+            @if (settingsSvc.canAutoIntervention()) {
+              <a mat-raised-button color="primary" routerLink="/interventions/new">
+                <mat-icon>add</mat-icon> Nouvelle intervention
+              </a>
+            }
           }
         </div>
       </div>
@@ -696,7 +699,7 @@ export class DeplacementDialogComponent {
             <mat-icon>assignment_turned_in</mat-icon>
             <h3>Aucune intervention</h3>
             <p>{{ auth.isTechnicien() ? 'Aucune intervention ne vous est assignée' : 'Créez votre première intervention' }}</p>
-            @if (!auth.isTechnicien()) {
+            @if (!auth.isTechnicien() && settingsSvc.canAutoIntervention()) {
               <a mat-raised-button color="primary" routerLink="/interventions/new" style="margin-top:16px">
                 <mat-icon>add</mat-icon> Nouvelle intervention
               </a>
@@ -862,6 +865,7 @@ export class DeplacementDialogComponent {
   `]
 })
 export class InterventionListComponent implements OnDestroy {
+  settingsSvc = inject(SettingsService);
   auth       = inject(AuthService);
   private route = inject(ActivatedRoute);
 

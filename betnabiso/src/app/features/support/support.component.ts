@@ -17,6 +17,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { InterventionService } from '../../core/services/intervention.service';
 import { UserService } from '../../core/services/user.service';
+import { SettingsService } from '../../core/services/settings.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmService } from '../../core/services/confirm.service';
 import { PresenceService } from '../../core/services/presence.service';
@@ -632,6 +633,7 @@ export class SupportComponent {
   private interventionSvc = inject(InterventionService);
   attenteFlow = inject(AttenteFlowService);
   private userSvc         = inject(UserService);
+  private settingsSvc     = inject(SettingsService);
   private router          = inject(Router);
   auth                    = inject(AuthService);
   private dialog          = inject(MatDialog);
@@ -671,7 +673,8 @@ export class SupportComponent {
 
   techniciens = computed(() => {
     const byId = new Map<string, User>();
-    for (const u of [...this.userSvc.getByRole('admin'), ...this.userSvc.getByRole('technicien')]) {
+    const supers = this.settingsSvc.affectationSuperadmin() ? this.userSvc.getByRole('superadmin') : [];
+    for (const u of [...supers, ...this.userSvc.getByRole('admin'), ...this.userSvc.getByRole('technicien')]) {
       byId.set(u.id, u);
     }
     return [...byId.values()];

@@ -39,6 +39,7 @@ match ($resource) {
     'type-labels'   => require __DIR__ . '/routes/type-labels.php',
     'outils'        => require __DIR__ . '/routes/outils.php',
     'agenda'        => require __DIR__ . '/routes/agenda.php',
+    'settings'      => require __DIR__ . '/routes/settings.php',
     'sse'           => require __DIR__ . '/sse.php',
     default         => respond(404, ['error' => 'Ressource non trouvée']),
 };

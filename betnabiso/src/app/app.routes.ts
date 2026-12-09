@@ -107,6 +107,11 @@ export const routes: Routes = [
           {
             path: 'types',
             loadComponent: () => import('./features/admin/type-labels/type-labels.component').then(m => m.TypeLabelsComponent)
+          },
+          {
+            path: 'permissions',
+            loadComponent: () => import('./features/admin/permissions/permissions.component').then(m => m.PermissionsComponent),
+            canActivate: [roleGuard], data: { roles: ['superadmin'] }
           }
         ]
       },

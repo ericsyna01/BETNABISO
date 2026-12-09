@@ -24,6 +24,7 @@ import { Subscription } from 'rxjs';
 import * as QRCode from 'qrcode';
 import { Agent } from '../../../core/models/agent.model';
 import { Intervention } from '../../../core/models/intervention.model';
+import { SettingsService } from '../../../core/services/settings.service';
 
 @Component({
   selector: 'app-agent-notif-dialog',
@@ -246,7 +247,7 @@ export class AgentQrDialogComponent implements OnInit {
               <mat-icon>qr_code_2</mat-icon> QR code
             </button>
           }
-          @if ((auth.isAdmin() || auth.isSupport() || auth.isTechnicien()) && agent()) {
+          @if ((auth.isAdmin() || auth.isSupport() || auth.isTechnicien()) && agent() && settingsSvc.canAutoIntervention()) {
             <a mat-stroked-button [routerLink]="['/interventions/new']" [queryParams]="{agentId: agent()?.id}">
               <mat-icon>add</mat-icon> Nouvelle intervention
             </a>
@@ -477,9 +478,11 @@ export class AgentQrDialogComponent implements OnInit {
                   <mat-icon>assignment_turned_in</mat-icon>
                   <h3>Aucune intervention</h3>
                   <p>Cet agent n'a pas encore d'intervention enregistrée</p>
-                  <a mat-raised-button color="primary" routerLink="/interventions/new" style="margin-top:16px">
-                    <mat-icon>add</mat-icon> Créer une intervention
-                  </a>
+                  @if (settingsSvc.canAutoIntervention()) {
+                    <a mat-raised-button color="primary" routerLink="/interventions/new" style="margin-top:16px">
+                      <mat-icon>add</mat-icon> Créer une intervention
+                    </a>
+                  }
                 </div>
               } @else {
                 <!-- Statistiques rapides -->
@@ -705,6 +708,7 @@ export class AgentQrDialogComponent implements OnInit {
   `]
 })
 export class AgentDetailComponent implements OnInit, OnDestroy {
+  settingsSvc = inject(SettingsService);
   auth = inject(AuthService);
   private route = inject(ActivatedRoute);
   private agentSvc = inject(AgentService);

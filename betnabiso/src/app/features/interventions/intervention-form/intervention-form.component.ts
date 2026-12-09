@@ -14,6 +14,7 @@ import { AgentService } from '../../../core/services/agent.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { TypeLabelService } from '../../../core/services/type-label.service';
 import { Agent } from '../../../core/models/agent.model';
+import { SettingsService } from '../../../core/services/settings.service';
 
 @Component({
   selector: 'app-intervention-form',
@@ -38,6 +39,12 @@ import { Agent } from '../../../core/models/agent.model';
           <mat-card-subtitle>Remplissez les informations de l'intervention réalisée</mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
+          @if (!settingsSvc.canAutoIntervention()) {
+            <div class="perm-blocked">
+              <mat-icon>lock</mat-icon>
+              <span>Les auto-interventions ne sont pas autorisées pour votre rôle. Le super admin peut les activer dans Administration › Permissions.</span>
+            </div>
+          }
           <form [formGroup]="form" (ngSubmit)="onSubmit()">
             <!-- Agent selection -->
             <mat-form-field appearance="outline" style="width:100%">
@@ -129,7 +136,7 @@ import { Agent } from '../../../core/models/agent.model';
 
             <div class="form-actions">
               <a mat-stroked-button routerLink="/interventions">Annuler</a>
-              <button mat-raised-button color="primary" type="submit" [disabled]="form.invalid || saving()">
+              <button mat-raised-button color="primary" type="submit" [disabled]="form.invalid || saving() || !settingsSvc.canAutoIntervention()">
                 <mat-icon>save</mat-icon>
                 {{ saving() ? "Enregistrement..." : "Enregistrer l'intervention" }}
               </button>
@@ -140,6 +147,11 @@ import { Agent } from '../../../core/models/agent.model';
     </div>
   `,
   styles: [`
+    .perm-blocked {
+      display: flex; gap: 10px; align-items: flex-start; margin: 8px 0 16px;
+      background: #fdecea; color: #b71c1c; border-radius: 10px; padding: 12px 14px; font-size: 13px;
+      mat-icon { flex-shrink: 0; }
+    }
     .header-with-back { display: flex; align-items: center; gap: 8px; }
     mat-card-content { padding: 16px 24px 24px !important; }
     .agent-info-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
@@ -159,6 +171,7 @@ export class InterventionFormComponent implements OnInit {
   private router = inject(Router);
   private snack = inject(MatSnackBar);
   private typeSvc = inject(TypeLabelService);
+  settingsSvc = inject(SettingsService);
 
   types = computed(() => this.typeSvc.getByCategorie('intervention'));
   saving = signal(false);
@@ -249,8 +262,8 @@ export class InterventionFormComponent implements OnInit {
       });
       this.snack.open('Intervention enregistrée', 'OK', { duration: 2000, panelClass: 'success-snack' });
       this.router.navigate(['/interventions']);
-    } catch {
-      this.snack.open('Erreur lors de l\'enregistrement', 'Fermer', { duration: 3000 });
+    } catch (e: any) {
+      this.snack.open(e?.error?.error ?? 'Erreur lors de l\'enregistrement', 'Fermer', { duration: 5000 });
     } finally {
       this.saving.set(false);
     }

@@ -17,6 +17,7 @@ import { MatNativeDateModule } from '@angular/material/core';
 import { InterventionService } from '../../../core/services/intervention.service';
 import { AgentService } from '../../../core/services/agent.service';
 import { UserService } from '../../../core/services/user.service';
+import { SettingsService } from '../../../core/services/settings.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { PresenceService } from '../../../core/services/presence.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -147,6 +148,9 @@ import { User } from '../../../core/models/user.model';
                       <div class="tech-info">
                         <div class="tech-name">
                           {{ t.prenom }} {{ t.nom }}
+                          @if (isSuperadminUser(t)) {
+                            <span class="super-badge-assign">Super admin</span>
+                          }
                           @if (presenceSvc.isOnline(t.id)) {
                             <span class="online-badge-assign">En ligne</span>
                           }
@@ -436,6 +440,10 @@ import { User } from '../../../core/models/user.model';
     }
     .pres-dot-assign.online { background: #4caf50; }
     .tech-name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .super-badge-assign {
+      font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+      background: #ede7f6; color: #5e35b1;
+    }
     .online-badge-assign {
       font-size: 10px; font-weight: 600; color: #2e7d32;
       background: rgba(76,175,80,0.12); border-radius: 6px; padding: 1px 6px;
@@ -500,6 +508,7 @@ export class AssignInterventionComponent implements OnInit {
   private interventionSvc = inject(InterventionService);
   private agentSvc        = inject(AgentService);
   private userSvc         = inject(UserService);
+  private settingsSvc     = inject(SettingsService);
   private auth            = inject(AuthService);
   private route           = inject(ActivatedRoute);
   private router          = inject(Router);
@@ -537,8 +546,15 @@ export class AssignInterventionComponent implements OnInit {
   techniciens = () => {
     const techs   = this.userSvc.getByRole('technicien').filter(t => t.actif);
     const admins  = this.userSvc.getByRole('admin').filter(t => t.actif);
-    return [...admins, ...techs];
+    // Permission « Affecter au super admin » (Administration › Permissions)
+    const supers  = this.settingsSvc.affectationSuperadmin()
+      ? this.userSvc.getByRole('superadmin').filter(t => t.actif) : [];
+    const byId = new Map<string, User>();
+    for (const u of [...supers, ...admins, ...techs]) byId.set(u.id, u);
+    return [...byId.values()];
   };
+
+  isSuperadminUser = (t: User) => (t.roles ?? [t.role]).includes('superadmin');
 
   sortedTechniciens = () =>
     [...this.techniciens()].sort((a, b) => {

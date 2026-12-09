@@ -9,6 +9,7 @@ import { LayoutService } from '../../core/services/layout.service';
 import { MissionService } from '../../core/services/mission.service';
 import { InterventionService } from '../../core/services/intervention.service';
 import { NotificationService } from '../../core/services/notification.service';
+import { SettingsService } from '../../core/services/settings.service';
 
 interface NavItem {
   label: string;
@@ -16,6 +17,8 @@ interface NavItem {
   route: string;
   roles?: string[];
   group: string;
+  /** Visible seulement si la permission « auto-intervention » est active pour le rôle. */
+  auto?: boolean;
 }
 
 interface NavEntry extends NavItem {
@@ -347,6 +350,7 @@ export class SidebarComponent {
   private interventionSvc = inject(InterventionService);
   private notifSvc        = inject(NotificationService);
   presenceSvc             = inject(PresenceService);
+  private settingsSvc     = inject(SettingsService);
   layoutSvc               = inject(LayoutService);
   user = this.auth.currentUser;
 
@@ -401,7 +405,7 @@ export class SidebarComponent {
     { label: 'Affecter',                 icon: 'add_task',            route: '/support/assign',     roles: ['support', 'superadmin', 'admin'], group: 'INTERVENTIONS' },
     /* Technicien */
     { label: 'Mes interventions',        icon: 'assignment',          route: '/interventions',      roles: ['technicien'],                    group: 'INTERVENTIONS' },
-    { label: 'Nouvelle intervention',    icon: 'add_circle',          route: '/interventions/new',  roles: ['technicien'],                    group: 'INTERVENTIONS' },
+    { label: 'Nouvelle intervention',    icon: 'add_circle',          route: '/interventions/new',  roles: ['technicien', 'support', 'admin'], group: 'INTERVENTIONS', auto: true },
     /* Admin / Superadmin */
     { label: 'Toutes les interventions', icon: 'assignment',          route: '/interventions',      roles: ['superadmin', 'admin'],           group: 'INTERVENTIONS' },
     { label: 'Rapport',                  icon: 'history',             route: '/history',            roles: ['superadmin', 'admin'],           group: 'INTERVENTIONS' },
@@ -421,7 +425,9 @@ export class SidebarComponent {
 
   visibleItems = computed((): NavEntry[] => {
     const userRoles = this.auth.roles();
+    const canAuto = this.settingsSvc.canAutoIntervention();
     const filtered = this.navItems.filter(item => {
+      if (item.auto && !canAuto) return false;
       if (!item.roles) return true;
       return userRoles.some(r => item.roles!.includes(r));
     });

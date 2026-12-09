@@ -791,6 +791,18 @@ export class DocsComponent {
           tips: ['Le champ est facultatif ; la croix retire l\'agent.'],
         },
         {
+          id: 'nv-permissions',
+          icon: 'verified_user',
+          title: 'Permissions pilotées par le super admin',
+          content: 'Nouvel onglet <strong>Administration › Permissions</strong>, réservé au super admin. Les réglages s\'appliquent à toute la plateforme et le serveur refuse toute action non autorisée.',
+          tips: [
+            '<strong>Affecter au super admin</strong> : une fois activé, le super admin apparaît (badge « Super admin ») dans la liste « Affecter » du support et des admins, et peut recevoir des interventions.',
+            '<strong>Auto-interventions</strong> : un interrupteur par rôle (Techniciens, Support, Admins) autorise ou bloque la création d\'une intervention à son propre nom (« Nouvelle intervention »). Bloqué : le menu et les boutons disparaissent.',
+            'Par défaut : affectation au super admin désactivée ; auto-interventions autorisées pour les techniciens et les admins, bloquées pour le support.',
+            'Chaque changement est inscrit dans le Journal d\'audit.',
+          ],
+        },
+        {
           id: 'nv-planning-collegues',
           icon: 'group',
           title: 'Planning : collègues du même créneau',

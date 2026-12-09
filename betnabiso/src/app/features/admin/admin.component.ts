@@ -28,6 +28,11 @@ import { AuthService } from '../../core/services/auth.service';
         <a mat-tab-link routerLink="types" routerLinkActive #rla4="routerLinkActive" [active]="rla4.isActive">
           <mat-icon>category</mat-icon>&nbsp; Types
         </a>
+        @if (auth.isSuperadmin()) {
+          <a mat-tab-link routerLink="permissions" routerLinkActive #rla5="routerLinkActive" [active]="rla5.isActive">
+            <mat-icon>verified_user</mat-icon>&nbsp; Permissions
+          </a>
+        }
       </nav>
       <mat-tab-nav-panel #tabPanel>
         <router-outlet></router-outlet>
