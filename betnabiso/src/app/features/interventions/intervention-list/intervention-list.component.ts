@@ -39,17 +39,22 @@ import { SettingsService } from '../../../core/services/settings.service';
   template: `
     <h2 mat-dialog-title>
       <mat-icon style="color:#1565c0;vertical-align:middle;margin-right:6px">local_shipping</mat-icon>
-      Affecter un chauffeur
+      {{ data.currentNom ? 'Changer de chauffeur' : 'Affecter un chauffeur' }}
     </h2>
     <mat-dialog-content>
       <p style="font-size:13px;color:#555;margin:0 0 14px">
         Agent : <strong>{{ data.agentNom }}</strong><br>
-        Sélectionnez le chauffeur qui assurera le transport.
+        @if (data.currentNom) {
+          Chauffeur actuel : <strong>{{ data.currentNom }}</strong><br>
+          Sélectionnez le chauffeur qui le remplace.
+        } @else {
+          Sélectionnez le chauffeur qui assurera le transport.
+        }
       </p>
       @if (data.chauffeurs.length === 0) {
         <div style="text-align:center;padding:20px;color:#aaa">
           <mat-icon style="font-size:36px;width:36px;height:36px">person_off</mat-icon>
-          <p>Aucun chauffeur actif disponible.<br>Créez d'abord un compte chauffeur.</p>
+          <p>Aucun autre chauffeur actif disponible.<br>Créez d'abord un compte chauffeur.</p>
         </div>
       } @else {
         <div class="chauffeurs-list">
@@ -71,7 +76,7 @@ import { SettingsService } from '../../../core/services/settings.service';
     <mat-dialog-actions align="end">
       <button mat-stroked-button mat-dialog-close>Annuler</button>
       <button mat-raised-button color="primary" [mat-dialog-close]="selected" [disabled]="!selected">
-        <mat-icon>local_shipping</mat-icon> Affecter ce chauffeur
+        <mat-icon>local_shipping</mat-icon> {{ data.currentNom ? 'Remplacer' : 'Affecter ce chauffeur' }}
       </button>
     </mat-dialog-actions>
   `,
@@ -88,7 +93,7 @@ import { SettingsService } from '../../../core/services/settings.service';
   `]
 })
 export class AffecterChauffeurDialogComponent {
-  data = inject<{ agentNom: string; chauffeurs: User[] }>(MAT_DIALOG_DATA);
+  data = inject<{ agentNom: string; chauffeurs: User[]; currentNom?: string }>(MAT_DIALOG_DATA);
   selected: User | null = null;
   initials(u: User): string { return `${u.prenom?.[0] ?? '?'}${u.nom?.[0] ?? '?'}`.toUpperCase(); }
 }
@@ -492,6 +497,11 @@ export class DeplacementDialogComponent {
                       <mat-icon>block</mat-icon> Refuser le déplacement
                     </button>
                   }
+                  @if (auth.isAdmin() && i.deplacementValide && i.chauffeurId && !i.deplacementTermine && i.statut !== 'Terminée' && i.statut !== 'Échec') {
+                    <button mat-menu-item (click)="affecterChauffeur(i)" class="resolve-menu-item">
+                      <mat-icon>swap_horiz</mat-icon> Changer de chauffeur
+                    </button>
+                  }
                   @if (auth.isAdmin() && i.deplacementRequis && i.deplacementRefuse) {
                     <button mat-menu-item (click)="affecterChauffeur(i)" class="resolve-menu-item">
                       <mat-icon>local_shipping</mat-icon> Affecter quand même un chauffeur
@@ -661,6 +671,11 @@ export class DeplacementDialogComponent {
                       </button>
                       <button mat-menu-item (click)="refuserDeplacement(i)" class="refuse-menu-item">
                         <mat-icon>block</mat-icon> Refuser le déplacement
+                      </button>
+                    }
+                    @if (auth.isAdmin() && i.deplacementValide && i.chauffeurId && !i.deplacementTermine && i.statut !== 'Terminée' && i.statut !== 'Échec') {
+                      <button mat-menu-item (click)="affecterChauffeur(i)" class="resolve-menu-item">
+                        <mat-icon>swap_horiz</mat-icon> Changer de chauffeur
                       </button>
                     }
                     @if (auth.isAdmin() && i.deplacementRequis && i.deplacementRefuse) {
@@ -1203,16 +1218,20 @@ export class InterventionListComponent implements OnDestroy {
   }
 
   affecterChauffeur(i: Intervention): void {
-    const chauffeurs = this.userSvc.getByRole('chauffeur').filter(c => c.actif);
+    const remplacement = !!i.chauffeurId;
+    const chauffeurs = this.userSvc.getByRole('chauffeur')
+      .filter(c => c.actif && c.id !== i.chauffeurId);
     const ref = this.dialog.open(AffecterChauffeurDialogComponent, {
-      data: { agentNom: i.agentNom, chauffeurs },
+      data: { agentNom: i.agentNom, chauffeurs, currentNom: remplacement ? i.chauffeurNom : undefined },
       width: 'min(460px, 92vw)'
     });
     ref.afterClosed().subscribe(async (chauffeur: import('../../../core/models/user.model').User | undefined) => {
       if (!chauffeur) return;
       try {
         await this.interventionSvc.validateDeployment(i.id, chauffeur.id, `${chauffeur.prenom} ${chauffeur.nom}`);
-        this.snack.open(`Déplacement affecté à ${chauffeur.prenom} ${chauffeur.nom} ✓`, 'OK', { duration: 3000, panelClass: 'success-snack' });
+        this.snack.open(remplacement
+          ? `Chauffeur remplacé : ${chauffeur.prenom} ${chauffeur.nom} ✓`
+          : `Déplacement affecté à ${chauffeur.prenom} ${chauffeur.nom} ✓`, 'OK', { duration: 3000, panelClass: 'success-snack' });
       } catch {
         this.snack.open('Erreur : impossible de valider le déplacement. Vérifiez que le serveur est démarré.', 'OK', { duration: 5000, panelClass: 'error-snack' });
       }
