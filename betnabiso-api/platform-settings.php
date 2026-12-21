@@ -9,6 +9,8 @@
 const PLATFORM_SETTINGS_DEFAULTS = [
     // Le support (et les admins) peuvent affecter une intervention à un super admin.
     'affectationSuperadmin' => false,
+    // Les admins peuvent supprimer des interventions (de leur zone s'ils sont scopés).
+    'suppressionAdmin'      => false,
     // Rôles autorisés à créer une intervention pour eux-mêmes (auto-intervention).
     'autoInterventions'     => ['technicien' => true, 'support' => false, 'admin' => true],
 ];

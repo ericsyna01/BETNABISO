@@ -42,6 +42,26 @@ import { UserService } from '../../../core/services/user.service';
         </div>
       </mat-card>
 
+      <!-- Suppression par les admins -->
+      <mat-card class="perm-card">
+        <div class="perm-head">
+          <div class="perm-icon red"><mat-icon>delete_forever</mat-icon></div>
+          <div class="perm-text">
+            <h3>Suppression des interventions par les admins</h3>
+            <p>
+              Quand c'est activé, les admins voient l'option « Supprimer » sur les interventions
+              (limitée à leur zone s'ils en ont une). La suppression est définitive et reste tracée
+              dans le Journal d'audit. Le super admin garde toujours ce droit.
+            </p>
+          </div>
+          <mat-slide-toggle color="primary"
+                            [checked]="settings().suppressionAdmin"
+                            [disabled]="saving()"
+                            (change)="setSuppression($event.checked)">
+          </mat-slide-toggle>
+        </div>
+      </mat-card>
+
       <!-- Auto-interventions -->
       <mat-card class="perm-card">
         <div class="perm-head">
@@ -91,6 +111,7 @@ import { UserService } from '../../../core/services/user.service';
       display: flex; align-items: center; justify-content: center;
       &.blue  { background: #e3f0fc; color: #1565c0; }
       &.green { background: #e6f4ea; color: #2e7d32; }
+      &.red   { background: #fdecea; color: #c62828; }
     }
     .perm-text { flex: 1; min-width: 0;
       h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: #1a3a5c; }
@@ -148,6 +169,11 @@ export class PermissionsComponent {
   setAffectation(on: boolean): Promise<void> {
     return this.save({ affectationSuperadmin: on },
       on ? 'Le support peut maintenant affecter au super admin' : 'Affectation au super admin désactivée');
+  }
+
+  setSuppression(on: boolean): Promise<void> {
+    return this.save({ suppressionAdmin: on },
+      on ? 'Les admins peuvent maintenant supprimer des interventions' : 'Suppression réservée au super admin');
   }
 
   setAuto(role: AutoInterventionRole, on: boolean): Promise<void> {

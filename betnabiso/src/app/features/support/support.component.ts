@@ -253,7 +253,7 @@ import { AttenteBadgeComponent, AttenteFlowService, attenteARelancer } from '../
                         </a>
                       }
                     }
-                    @if (auth.isSuperadmin()) {
+                    @if (settingsSvc.canDeleteInterventions()) {
                       <button mat-menu-item (click)="annuler(i)" class="delete-menu-item">
                         <mat-icon>delete</mat-icon> Supprimer
                       </button>
@@ -298,7 +298,7 @@ import { AttenteBadgeComponent, AttenteFlowService, attenteARelancer } from '../
                           </a>
                         }
                       }
-                      @if (auth.isSuperadmin()) {
+                      @if (settingsSvc.canDeleteInterventions()) {
                         <button mat-menu-item (click)="annuler(i)" class="delete-menu-item">
                           <mat-icon>delete</mat-icon> Supprimer
                         </button>
@@ -633,7 +633,7 @@ export class SupportComponent {
   private interventionSvc = inject(InterventionService);
   attenteFlow = inject(AttenteFlowService);
   private userSvc         = inject(UserService);
-  private settingsSvc     = inject(SettingsService);
+  settingsSvc             = inject(SettingsService);
   private router          = inject(Router);
   auth                    = inject(AuthService);
   private dialog          = inject(MatDialog);

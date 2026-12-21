@@ -799,6 +799,7 @@ export class DocsComponent {
             '<strong>Affecter au super admin</strong> : une fois activé, le super admin apparaît (badge « Super admin ») dans la liste « Affecter » du support et des admins, et peut recevoir des interventions.',
             '<strong>Auto-interventions</strong> : un interrupteur par rôle (Techniciens, Support, Admins) autorise ou bloque la création d\'une intervention à son propre nom (« Nouvelle intervention »). Bloqué : le menu et les boutons disparaissent.',
             'Par défaut : affectation au super admin désactivée ; auto-interventions autorisées pour les techniciens et les admins, bloquées pour le support.',
+            '<strong>Suppression par les admins</strong> : une fois activé, les admins peuvent supprimer des interventions (de leur zone s\'ils en ont une). Désactivé par défaut : seul le super admin supprime.',
             'Chaque changement est inscrit dans le Journal d\'audit.',
           ],
         },

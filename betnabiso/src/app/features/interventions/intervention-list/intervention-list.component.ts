@@ -517,7 +517,7 @@ export class DeplacementDialogComponent {
                       <mat-icon>content_copy</mat-icon> Cloner
                     </button>
                   }
-                  @if (auth.isSuperadmin()) {
+                  @if (settingsSvc.canDeleteInterventions()) {
                     <button mat-menu-item (click)="delete(i)" class="delete-btn">
                       <mat-icon>delete</mat-icon> Supprimer
                     </button>
@@ -684,7 +684,7 @@ export class DeplacementDialogComponent {
                     @if (!auth.isTechnicien()) {
                       <button mat-menu-item (click)="cloner(i)"><mat-icon>content_copy</mat-icon> Cloner</button>
                     }
-                    @if (auth.isSuperadmin()) {
+                    @if (settingsSvc.canDeleteInterventions()) {
                       <button mat-menu-item (click)="delete(i)" class="delete-btn"><mat-icon>delete</mat-icon> Supprimer</button>
                     }
                   </mat-menu>

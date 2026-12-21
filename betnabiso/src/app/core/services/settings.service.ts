@@ -11,12 +11,15 @@ export type AutoInterventionRole = 'technicien' | 'support' | 'admin';
 export interface PlatformSettings {
   /** Le support (et les admins) peuvent affecter une intervention à un super admin. */
   affectationSuperadmin: boolean;
+  /** Les admins peuvent supprimer des interventions. */
+  suppressionAdmin: boolean;
   /** Rôles autorisés à créer une intervention pour eux-mêmes. */
   autoInterventions: Record<AutoInterventionRole, boolean>;
 }
 
 export const DEFAULT_SETTINGS: PlatformSettings = {
   affectationSuperadmin: false,
+  suppressionAdmin: false,
   autoInterventions: { technicien: true, support: false, admin: true },
 };
 
@@ -33,6 +36,13 @@ export class SettingsService {
   settings = this._settings.asReadonly();
 
   affectationSuperadmin = computed(() => this._settings().affectationSuperadmin);
+
+  /** L'utilisateur connecté peut-il supprimer des interventions ? */
+  canDeleteInterventions = computed(() => {
+    const roles = this.auth.roles();
+    if (roles.includes('superadmin')) return true;
+    return roles.includes('admin') && this._settings().suppressionAdmin;
+  });
 
   /** L'utilisateur connecté peut-il créer une intervention pour lui-même ? */
   canAutoIntervention = computed(() => {
@@ -61,6 +71,7 @@ export class SettingsService {
   private normalize(raw: any): PlatformSettings {
     return {
       affectationSuperadmin: !!raw?.affectationSuperadmin,
+      suppressionAdmin: !!raw?.suppressionAdmin,
       autoInterventions: { ...DEFAULT_SETTINGS.autoInterventions, ...(raw?.autoInterventions ?? {}) },
     };
   }

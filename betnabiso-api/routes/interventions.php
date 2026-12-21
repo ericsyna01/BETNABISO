@@ -699,7 +699,19 @@ if ($m === 'PATCH' && $id) {
 }
 
 if ($m === 'DELETE' && $id) {
-    requireRole(['superadmin'], $current);
+    requireRole(['superadmin', 'admin'], $current);
+    $roles = $current['roles'] ?? [$current['role']];
+    if (!in_array('superadmin', $roles, true)) {
+        // Admin : seulement si le super admin l'a autorisé (Administration › Permissions)
+        if (!getPlatformSettings($db)['suppressionAdmin']) {
+            respond(403, ['error' => "La suppression d'interventions n'est pas autorisée pour les admins. Le super admin peut l'activer dans Administration › Permissions."]);
+        }
+        $z = $db->prepare('SELECT "agentZone" FROM interventions WHERE id = ?');
+        $z->execute([$id]);
+        $row = $z->fetch();
+        if (!$row) respond(404, ['error' => 'Intervention non trouvée']);
+        enforceInterventionZone($current, $row['agentzone'] ?? $row['agentZone'] ?? null);
+    }
     $db->prepare('DELETE FROM interventions WHERE id = ?')->execute([$id]);
     auditLog($db, $current, 'DELETE', $id);
     respond(200, ['message' => 'Intervention supprimée']);

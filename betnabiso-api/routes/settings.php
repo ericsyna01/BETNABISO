@@ -17,8 +17,8 @@ if ($m === 'PUT' || $m === 'PATCH') {
     $auteur = trim($current['prenom'] . ' ' . $current['nom']);
 
     $updates = [];
-    if (array_key_exists('affectationSuperadmin', $b)) {
-        $updates['affectationSuperadmin'] = (bool)$b['affectationSuperadmin'];
+    foreach (['affectationSuperadmin', 'suppressionAdmin'] as $flag) {
+        if (array_key_exists($flag, $b)) $updates[$flag] = (bool)$b[$flag];
     }
     if (isset($b['autoInterventions']) && is_array($b['autoInterventions'])) {
         $auto = $before['autoInterventions'];
