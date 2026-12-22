@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { background } from '../interceptors/loading.interceptor';
 
 export interface TechLocation {
   userId: string;
@@ -42,7 +43,7 @@ export class LocationService {
 
   private async push(lat: number, lng: number): Promise<void> {
     try {
-      await firstValueFrom(this.http.post(API, { lat, lng }));
+      await firstValueFrom(this.http.post(API, { lat, lng }, background()));
     } catch { /* silent */ }
   }
 }

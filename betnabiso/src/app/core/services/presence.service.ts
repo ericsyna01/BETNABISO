@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth.service';
 import { environment } from '../../../environments/environment';
+import { background } from '../interceptors/loading.interceptor';
 
 const API = `${environment.apiUrl}/presence`;
 
@@ -32,7 +33,7 @@ export class PresenceService {
     this.pollTimer      = undefined;
     this._onlineIds.set([]);
     if (this.auth.getToken()) {
-      this.http.delete(API).subscribe({ error: () => {} });
+      this.http.delete(API, background()).subscribe({ error: () => {} });
     }
   }
 
@@ -46,7 +47,7 @@ export class PresenceService {
 
   private beat(): void {
     if (!this.auth.getToken()) return;
-    this.http.post(API, {}).subscribe({ error: () => {} });
+    this.http.post(API, {}, background()).subscribe({ error: () => {} });
   }
 
   private async load(): Promise<void> {

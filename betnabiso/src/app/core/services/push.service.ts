@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
+import { background } from '../interceptors/loading.interceptor';
 
 const API = `${environment.apiUrl}/push`;
 const DISMISS_KEY = 'push_banner_dismissed_until';
@@ -78,7 +79,7 @@ export class PushService {
           applicationServerKey: this.b64ToBytes(publicKey),
         });
       }
-      await firstValueFrom(this.http.post(API, sub.toJSON()));
+      await firstValueFrom(this.http.post(API, sub.toJSON(), background()));
       this.subscribed.set(true);
       if (sendTest) await firstValueFrom(this.http.post(`${API}?action=test`, {}));
       return true;

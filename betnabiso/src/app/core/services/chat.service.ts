@@ -5,6 +5,7 @@ import { ChatMessage, ChatAttachment } from '../models/chat-message.model';
 import { AuthService } from './auth.service';
 import { SseService } from './sse.service';
 import { environment } from '../../../environments/environment';
+import { background } from '../interceptors/loading.interceptor';
 
 const MESSAGES_KEY = 'betnabiso_messages';
 const API          = `${environment.apiUrl}/messages`;
@@ -94,6 +95,6 @@ export class ChatService {
         : m
     );
     this.saveLocal(updated);
-    this.http.patch(`${API}/${fromId}`, {}).subscribe({ error: () => {} });
+    this.http.patch(`${API}/${fromId}`, {}, background()).subscribe({ error: () => {} });
   }
 }

@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { AuthUser, UserRole } from '../models/user.model';
 import { environment } from '../../../environments/environment';
 import { ACTIVITY_KEY } from './inactivity.service';
+import { background } from '../interceptors/loading.interceptor';
 
 const STORAGE_KEY = 'betnabiso_auth';
 const API         = `${environment.apiUrl}/auth`;
@@ -79,7 +80,7 @@ export class AuthService {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(ACTIVITY_KEY);
     this.router.navigate(['/login']);
-    this.http.post(`${API}?action=logout`, {}).subscribe({ error: () => {} });
+    this.http.post(`${API}?action=logout`, {}, background()).subscribe({ error: () => {} });
   }
 
   getToken(): string | null {
