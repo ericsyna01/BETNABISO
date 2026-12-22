@@ -49,48 +49,31 @@ if ($m === 'GET') {
         }
     } catch (Throwable $e) { error_log('self-service enCours: ' . $e->getMessage()); }
 
-    // Suivi des demandes de l'agent (7 derniers jours) :
-    //  reçu (signalement pas encore traité) → technicien assigné → en cours → terminé.
-    $suivi = [];
-    $since = date('Y-m-d H:i:s', time() - 7 * 86400);
+    // Dernière intervention de l'agent (la plus récente, quel que soit son statut).
+    $derniere = null;
     try {
         $st = $db->prepare(
-            "SELECT \"createdAt\" AS createdat, message FROM notifications
-             WHERE type = 'signalement_panne' AND trim(\"agentId\") = ? AND statut != 'traitée' AND \"createdAt\" >= ?
-             ORDER BY \"createdAt\" DESC LIMIT 5"
-        );
-        $st->execute([trim($agent['id']), $since]);
-        foreach ($st->fetchAll() as $r) {
-            $suivi[] = [
-                'etape' => 'recu', 'type' => 'Signalement', 'technicien' => null, 'attente' => false,
-                'date'  => date('c', strtotime($r['createdat'])), 'dateFin' => null, 'relances' => 0,
-            ];
-        }
-        $st = $db->prepare(
             'SELECT type, statut, "dateDebut" AS datedebut, "dateFin" AS datefin, "technicienNom" AS techniciennom,
-                    "attenteMotif" AS attentemotif, "nbRelances" AS nbrelances
-             FROM interventions
-             WHERE trim("agentId") = ? AND (statut IN (\'Assignée\', \'En cours\') OR "updatedAt" >= ?)
-             ORDER BY "dateDebut" DESC LIMIT 10'
+                    "attenteMotif" AS attentemotif
+             FROM interventions WHERE trim("agentId") = ?
+             ORDER BY "dateDebut" DESC LIMIT 1'
         );
-        $st->execute([trim($agent['id']), $since]);
-        $etapes = ['Assignée' => 'assigne', 'En cours' => 'en_cours', 'Terminée' => 'termine', 'Échec' => 'echec'];
-        foreach ($st->fetchAll() as $r) {
+        $st->execute([trim($agent['id'])]);
+        if ($r = $st->fetch()) {
             $tech = trim((string)($r['techniciennom'] ?? ''));
-            $suivi[] = [
-                'etape'      => $etapes[$r['statut']] ?? 'assigne',
+            $derniere = [
                 'type'       => $r['type'],
+                'statut'     => $r['statut'],
                 'technicien' => $tech !== '' ? explode(' ', $tech)[0] : null,
                 'attente'    => !empty($r['attentemotif']),
-                'date'       => $r['datedebut'] ? date('c', strtotime($r['datedebut'])) : null,
+                'dateDebut'  => $r['datedebut'] ? date('c', strtotime($r['datedebut'])) : null,
                 'dateFin'    => $r['datefin'] ? date('c', strtotime($r['datefin'])) : null,
-                'relances'   => (int)($r['nbrelances'] ?? 0),
             ];
         }
-    } catch (Throwable $e) { error_log('self-service suivi: ' . $e->getMessage()); }
+    } catch (Throwable $e) { error_log('self-service derniere: ' . $e->getMessage()); }
 
     respond(200, ['id' => trim($agent['id']), 'nomAgent' => $agent['nomAgent'], 'zone' => $agent['zone'],
-                  'enCours' => $enCours, 'suivi' => $suivi]);
+                  'enCours' => $enCours, 'derniere' => $derniere]);
 }
 
 if ($m === 'POST') {

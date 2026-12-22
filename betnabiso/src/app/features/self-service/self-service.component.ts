@@ -12,10 +12,9 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { environment } from '../../../environments/environment';
 import { TypeLabelService } from '../../core/services/type-label.service';
 
-interface SelfServiceSuivi {
-  etape: 'recu' | 'assigne' | 'en_cours' | 'termine' | 'echec';
-  type: string; technicien: string | null; attente: boolean;
-  date: string | null; dateFin: string | null; relances: number;
+interface SelfServiceDerniere {
+  type: string; statut: string; technicien: string | null; attente: boolean;
+  dateDebut: string | null; dateFin: string | null;
 }
 interface SelfServiceEnCours { type: string; statut: string; dateDebut: string | null; technicien: string | null; }
 
@@ -53,36 +52,25 @@ interface SelfServiceEnCours { type: string; statut: string; dateDebut: string |
             <mat-icon class="ss-icon-ok">check_circle</mat-icon>
             <h2>Signalement envoyé</h2>
             <p>Votre panne a été transmise à notre équipe. Un technicien va être assigné et vous serez recontacté sous peu.</p>
-            <p class="ss-sent-hint">Gardez ce lien : en le rouvrant, vous verrez où en est votre demande.</p>
           </div>
-          <ng-container *ngTemplateOutlet="suiviTpl"></ng-container>
         }
 
         <ng-template #suiviTpl>
-          @if (suivi().length) {
-            <div class="ss-suivi">
-              <div class="ss-suivi-title"><mat-icon>track_changes</mat-icon> Suivi de vos demandes</div>
-              @for (d of suivi(); track $index) {
-                <div class="ss-demande" [class.done]="d.etape === 'termine'" [class.fail]="d.etape === 'echec'">
-                  <div class="ss-demande-head">
-                    <strong>{{ d.type }}</strong>
-                    @if (d.date) { <span class="ss-demande-date">{{ d.date | date:'dd/MM à HH:mm' }}</span> }
-                  </div>
-                  <ol class="ss-steps">
-                    @for (st of steps; track st.key; let idx = $index) {
-                      <li [class.on]="stepIndex(d) >= idx" [class.current]="stepIndex(d) === idx">
-                        <span class="ss-dot">
-                          @if (stepIndex(d) > idx || (d.etape === 'termine' && idx === 3)) { <mat-icon>check</mat-icon> }
-                          @else if (d.etape === 'echec' && idx === 3) { <mat-icon>close</mat-icon> }
-                          @else { {{ idx + 1 }} }
-                        </span>
-                        <span class="ss-step-label">{{ d.etape === 'echec' && idx === 3 ? 'Non résolu' : st.label }}</span>
-                      </li>
-                    }
-                  </ol>
-                  <div class="ss-demande-info">{{ infoDemande(d) }}</div>
-                </div>
-              }
+          @if (derniere(); as d) {
+            <div class="ss-last" [class.done]="d.statut === 'Terminée'" [class.fail]="d.statut === 'Échec'">
+              <div class="ss-last-title"><mat-icon>history</mat-icon> Votre dernière intervention</div>
+              <div class="ss-last-row">
+                <strong>{{ d.type }}</strong>
+                <span class="ss-last-statut">{{ statutLabel(d) }}</span>
+              </div>
+              <div class="ss-last-info">
+                @if (d.technicien) { Technicien : {{ d.technicien }} · }
+                @if (d.dateFin && (d.statut === 'Terminée' || d.statut === 'Échec')) {
+                  le {{ d.dateFin | date:'dd/MM/yyyy à HH:mm' }}
+                } @else if (d.dateDebut) {
+                  depuis le {{ d.dateDebut | date:'dd/MM/yyyy à HH:mm' }}
+                }
+              </div>
             </div>
           }
         </ng-template>
@@ -203,33 +191,18 @@ interface SelfServiceEnCours { type: string; statut: string; dateDebut: string |
     </div>
   `,
   styles: [`
-    .ss-sent-hint { font-size: 13px; color: #607d8b; margin-top: 8px; }
-    .ss-suivi { margin: 4px 0 16px; text-align: left; }
-    .ss-suivi-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #1a3a5c; margin-bottom: 8px;
-      mat-icon { color: #1565c0; }
-    }
-    .ss-demande { border: 1.5px solid #e0e7ef; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: #fafcff;
+    .ss-last { border: 1.5px solid #e0e7ef; border-radius: 12px; padding: 10px 12px; margin: 4px 0 16px; background: #fafcff; text-align: left;
       &.done { border-color: #a5d6a7; background: #f4fbf5; }
       &.fail { border-color: #ef9a9a; background: #fff6f6; }
     }
-    .ss-demande-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: #1a3a5c; }
-    .ss-demande-date { font-size: 12px; color: #8a99a8; white-space: nowrap; }
-    .ss-steps { list-style: none; display: flex; padding: 0; margin: 10px 0 6px; }
-    .ss-steps li { flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; font-size: 11px; color: #9aa7b4; text-align: center; }
-    .ss-steps li::before { content: ''; position: absolute; top: 12px; left: -50%; width: 100%; height: 3px; background: #e0e7ef; z-index: 0; }
-    .ss-steps li:first-child::before { display: none; }
-    .ss-steps li.on::before { background: #43a047; }
-    .ss-dot { width: 26px; height: 26px; border-radius: 50%; background: #e0e7ef; color: #607d8b; display: flex; align-items: center; justify-content: center;
-      font-weight: 700; font-size: 12px; position: relative; z-index: 1; margin-bottom: 4px;
-      mat-icon { font-size: 16px; width: 16px; height: 16px; }
+    .ss-last-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #1a3a5c; margin-bottom: 6px; font-size: 14px;
+      mat-icon { color: #1565c0; font-size: 20px; width: 20px; height: 20px; }
     }
-    .ss-steps li.on .ss-dot { background: #43a047; color: #fff; }
-    .ss-steps li.current .ss-dot { box-shadow: 0 0 0 4px rgba(67,160,71,.2); }
-    .ss-steps li.on { color: #2e7d32; font-weight: 600; }
-    .fail .ss-steps li.current .ss-dot { background: #e53935; }
-    .fail .ss-steps li.current { color: #c62828; }
-    .ss-step-label { line-height: 1.2; }
-    .ss-demande-info { font-size: 13px; color: #455a64; }
+    .ss-last-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: #1a3a5c; }
+    .ss-last-statut { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #e3f0fc; color: #1565c0; white-space: nowrap; }
+    .done .ss-last-statut { background: #e6f4ea; color: #2e7d32; }
+    .fail .ss-last-statut { background: #fdecea; color: #c62828; }
+    .ss-last-info { font-size: 13px; color: #607d8b; margin-top: 4px; }
     .ss-encours {
       background: #fff8e1; border: 1.5px solid #ffb300; border-radius: 12px;
       padding: 12px 14px; margin: 4px 0 16px; color: #5d4037; font-size: 14px;
@@ -338,7 +311,7 @@ export class SelfServiceComponent implements OnInit, OnDestroy {
   private token = '';
   state      = signal<'loading' | 'invalid' | 'form' | 'sent'>('loading');
   enCours = signal<SelfServiceEnCours[]>([]);
-  suivi = signal<SelfServiceSuivi[]>([]);
+  derniere = signal<SelfServiceDerniere | null>(null);
   agentNom   = signal('');
   agentZone  = signal('');
   error      = signal('');
@@ -391,43 +364,29 @@ export class SelfServiceComponent implements OnInit, OnDestroy {
     this.loadAgent(true);
   }
 
-  /** Charge l'agent, ses interventions ouvertes et le suivi de ses demandes. */
+  /** Charge l'agent, ses interventions ouvertes et sa dernière intervention. */
   private loadAgent(first: boolean): void {
-    this.http.get<{ nomAgent: string; zone: string; enCours?: SelfServiceEnCours[]; suivi?: SelfServiceSuivi[] }>(
+    this.http.get<{ nomAgent: string; zone: string; enCours?: SelfServiceEnCours[]; derniere?: SelfServiceDerniere | null }>(
       `${environment.apiUrl}/self-service/${this.token}`
     ).subscribe({
       next: (agent) => {
         this.agentNom.set(agent.nomAgent);
         this.agentZone.set(agent.zone);
         this.enCours.set(agent.enCours ?? []);
-        this.suivi.set(agent.suivi ?? []);
+        this.derniere.set(agent.derniere ?? null);
         if (first) this.state.set('form');
       },
       error: () => { if (first) this.state.set('invalid'); },
     });
   }
 
-  readonly steps = [
-    { key: 'recu',     label: 'Reçu' },
-    { key: 'assigne',  label: 'Technicien assigné' },
-    { key: 'en_cours', label: 'En cours' },
-    { key: 'termine',  label: 'Terminé' },
-  ];
-
-  stepIndex(d: SelfServiceSuivi): number {
-    return ({ recu: 0, assigne: 1, en_cours: 2, termine: 3, echec: 3 } as const)[d.etape];
-  }
-
-  infoDemande(d: SelfServiceSuivi): string {
-    const t = d.technicien ? d.technicien : 'un technicien';
-    switch (d.etape) {
-      case 'recu':     return 'Votre signalement a bien été reçu. Un technicien va être assigné.';
-      case 'assigne':  return `${t} est assigné et va intervenir.`;
-      case 'en_cours': return d.attente
-        ? `${t} s'en occupe ; l'intervention est momentanément en attente.`
-        : `${t} travaille sur votre demande.`;
-      case 'termine':  return `Intervention terminée${d.dateFin ? ' le ' + new Date(d.dateFin).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}.`;
-      case 'echec':    return "L'intervention n'a pas pu résoudre le problème. Notre équipe va revenir vers vous.";
+  statutLabel(d: SelfServiceDerniere): string {
+    switch (d.statut) {
+      case 'Assignée': return 'Technicien assigné';
+      case 'En cours': return d.attente ? 'En cours (en attente)' : 'En cours';
+      case 'Terminée': return 'Terminée';
+      case 'Échec':    return 'Non résolue';
+      default:         return d.statut;
     }
   }
 
@@ -573,7 +532,7 @@ export class SelfServiceComponent implements OnInit, OnDestroy {
     if (this.audioBlob) fd.append('audio', this.audioBlob, `message.${this.audioExt}`);
 
     this.http.post(`${environment.apiUrl}/self-service/${this.token}`, fd).subscribe({
-      next: () => { this.state.set('sent'); this.sending.set(false); this.loadAgent(false); },
+      next: () => { this.state.set('sent'); this.sending.set(false); },
       error: (err) => {
         this.error.set(err?.error?.error ?? 'Une erreur est survenue, réessayez.');
         this.sending.set(false);

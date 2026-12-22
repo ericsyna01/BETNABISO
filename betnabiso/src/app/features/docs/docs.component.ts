@@ -805,9 +805,9 @@ export class DocsComponent {
         },
         {
           id: 'nv-suivi-agent',
-          icon: 'track_changes',
-          title: 'Suivi du signalement pour l\'agent',
-          content: 'En rouvrant son lien QR, l\'agent voit où en sont ses demandes des 7 derniers jours : <strong>Reçu → Technicien assigné → En cours → Terminé</strong>, avec le prénom du technicien. Moins d\'appels au support pour « où en est ma panne ? ».',
+          icon: 'history',
+          title: 'Dernière intervention visible par l\'agent',
+          content: 'En ouvrant son lien QR, l\'agent voit sa <strong>dernière intervention</strong> : type, état (technicien assigné, en cours, terminée, non résolue), prénom du technicien et date.',
         },
         {
           id: 'nv-push',
