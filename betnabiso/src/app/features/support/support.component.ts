@@ -394,6 +394,17 @@ import { AttenteBadgeComponent, AttenteFlowService, attenteARelancer } from '../
                       <span class="signal-time">{{ n.createdAt | date:'dd/MM HH:mm' }}</span>
                     </div>
                     <div class="signal-msg">{{ n.message }}</div>
+                    @if (agentOpen(n.agentId); as open) {
+                      @if (open.length) {
+                        <div class="signal-encours">
+                          <mat-icon>report</mat-icon>
+                          <span>
+                            Déjà {{ open.length > 1 ? open.length + ' interventions' : 'une intervention' }} en cours :
+                            {{ open[0].type }} — {{ open[0].statut }}{{ open[0].technicienNom ? ' (' + open[0].technicienNom + ')' : '' }}
+                          </span>
+                        </div>
+                      }
+                    }
                     @if (n.photoUrl) {
                       <img [src]="n.photoUrl" class="signal-photo" (click)="openPhoto(n.photoUrl!)" alt="Photo de la panne">
                     }
@@ -561,6 +572,11 @@ import { AttenteBadgeComponent, AttenteFlowService, attenteARelancer } from '../
     .signal-agent { font-size: 13px; font-weight: 600; }
     .signal-time { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
     .signal-msg { font-size: 12px; color: #555; line-height: 1.4; }
+    .signal-encours {
+      display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; padding: 6px 8px;
+      background: #fdecea; color: #c62828; border-radius: 8px; font-size: 12px; font-weight: 600; line-height: 1.35;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; flex-shrink: 0; }
+    }
     .signal-photo { width: 100%; max-height: 140px; object-fit: cover; border-radius: 8px; cursor: pointer; margin-top: 2px; }
     .signal-audio { display: block; width: 100%; height: 32px; margin-top: 4px; }
     .signal-actions { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
@@ -658,6 +674,10 @@ export class SupportComponent {
       .filter(n => n.type === 'signalement_panne' && n.statut !== 'traitée')
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   );
+
+  agentOpen(agentId?: string | null) {
+    return this.interventionSvc.getAgentOpenInterventions(agentId);
+  }
 
   assignerSignalement(n: { id: string; agentId?: string; message: string; photoUrl?: string | null; audioUrl?: string | null }): void {
     this.router.navigate(['/support/assign'], { queryParams: { agentId: n.agentId, description: n.message, photoUrl: n.photoUrl, audioUrl: n.audioUrl, notifId: n.id } });

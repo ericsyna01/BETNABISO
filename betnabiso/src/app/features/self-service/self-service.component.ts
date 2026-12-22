@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, signal, OnInit, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { DatePipe } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -11,12 +12,14 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { environment } from '../../../environments/environment';
 import { TypeLabelService } from '../../core/services/type-label.service';
 
+interface SelfServiceEnCours { type: string; statut: string; dateDebut: string | null; technicien: string | null; }
+
 @Component({
   selector: 'app-self-service',
   standalone: true,
   imports: [
     ReactiveFormsModule, MatFormFieldModule, MatInputModule, MatSelectModule,
-    MatButtonModule, MatIconModule, MatProgressSpinnerModule
+    MatButtonModule, MatIconModule, MatProgressSpinnerModule, DatePipe
   ],
   template: `
     <div class="ss-page">
@@ -51,6 +54,28 @@ import { TypeLabelService } from '../../core/services/type-label.service';
         @if (state() === 'form') {
           <h2 class="ss-title">Signaler une panne</h2>
           <p class="ss-sub">{{ agentNom() }} — {{ agentZone() }}</p>
+
+          @if (enCours().length) {
+            <div class="ss-encours">
+              <div class="ss-encours-title">
+                <mat-icon>info</mat-icon>
+                <span>
+                  Vous avez déjà {{ enCours().length > 1 ? enCours().length + ' interventions' : 'une intervention' }} en cours
+                </span>
+              </div>
+              @for (e of enCours(); track $index) {
+                <div class="ss-encours-row">
+                  <strong>{{ e.type }}</strong>
+                  · {{ e.statut === 'En cours' ? 'technicien au travail' : 'technicien assigné' }}{{ e.technicien ? ' (' + e.technicien + ')' : '' }}
+                  @if (e.dateDebut) { · depuis le {{ e.dateDebut | date:'dd/MM à HH:mm' }} }
+                </div>
+              }
+              <p class="ss-encours-hint">
+                Notre équipe s'en occupe déjà. Si c'est le même problème, inutile de renvoyer un signalement.
+                N'envoyez ce formulaire que pour une <strong>autre panne</strong>.
+              </p>
+            </div>
+          }
 
           <form [formGroup]="form" (ngSubmit)="onSubmit()" class="ss-form">
             @if (error()) {
@@ -144,7 +169,7 @@ import { TypeLabelService } from '../../core/services/type-label.service';
               } @else {
                 <ng-container>
                   <mat-icon>send</mat-icon>
-                  <span>Envoyer le signalement</span>
+                  <span>{{ enCours().length ? 'Signaler une autre panne' : 'Envoyer le signalement' }}</span>
                 </ng-container>
               }
             </button>
@@ -156,6 +181,15 @@ import { TypeLabelService } from '../../core/services/type-label.service';
     </div>
   `,
   styles: [`
+    .ss-encours {
+      background: #fff8e1; border: 1.5px solid #ffb300; border-radius: 12px;
+      padding: 12px 14px; margin: 4px 0 16px; color: #5d4037; font-size: 14px;
+    }
+    .ss-encours-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #e65100; margin-bottom: 6px;
+      mat-icon { color: #ff8f00; }
+    }
+    .ss-encours-row { padding: 3px 0 3px 32px; font-size: 13px; }
+    .ss-encours-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.45; }
     .ss-page {
       min-height: 100vh;
       display: flex; align-items: center; justify-content: center;
@@ -254,6 +288,7 @@ export class SelfServiceComponent implements OnInit, OnDestroy {
 
   private token = '';
   state      = signal<'loading' | 'invalid' | 'form' | 'sent'>('loading');
+  enCours = signal<SelfServiceEnCours[]>([]);
   agentNom   = signal('');
   agentZone  = signal('');
   error      = signal('');
@@ -303,11 +338,12 @@ export class SelfServiceComponent implements OnInit, OnDestroy {
     this.token = this.route.snapshot.paramMap.get('token') ?? '';
     if (!this.token) { this.state.set('invalid'); return; }
 
-    this.http.get<{ nomAgent: string; zone: string }>(`${environment.apiUrl}/self-service/${this.token}`)
+    this.http.get<{ nomAgent: string; zone: string; enCours?: SelfServiceEnCours[] }>(`${environment.apiUrl}/self-service/${this.token}`)
       .subscribe({
         next: (agent) => {
           this.agentNom.set(agent.nomAgent);
           this.agentZone.set(agent.zone);
+          this.enCours.set(agent.enCours ?? []);
           this.state.set('form');
         },
         error: () => this.state.set('invalid'),

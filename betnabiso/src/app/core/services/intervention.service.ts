@@ -81,6 +81,14 @@ export class InterventionService {
   // Autres interventions du même agent le même jour que l'intervention excludeId
   // (pas "aujourd'hui" : sinon une intervention d'un jour passé se compare à la
   // date du jour réelle au lieu de sa propre date).
+  /** Interventions encore ouvertes (Assignée / En cours) pour un agent, plus récentes d'abord. */
+  getAgentOpenInterventions(agentId: string | undefined | null, excludeId?: string): Intervention[] {
+    if (!agentId) return [];
+    return this._data()
+      .filter(i => i.agentId === agentId && i.id !== excludeId && (i.statut === 'Assignée' || i.statut === 'En cours'))
+      .sort((a, b) => (b.dateDebut ?? '').localeCompare(a.dateDebut ?? ''));
+  }
+
   getAgentSameDayInterventions(agentId: string, excludeId?: string): Intervention[] {
     const current = this._data().find(i => i.id === excludeId);
     const day = (current?.dateDebut ?? new Date().toISOString()).slice(0, 10);

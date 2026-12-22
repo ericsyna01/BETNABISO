@@ -18,6 +18,7 @@ import { InterventionService } from '../../../core/services/intervention.service
 import { AgentService } from '../../../core/services/agent.service';
 import { UserService } from '../../../core/services/user.service';
 import { SettingsService } from '../../../core/services/settings.service';
+import { ConfirmService } from '../../../core/services/confirm.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { PresenceService } from '../../../core/services/presence.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -98,6 +99,29 @@ import { User } from '../../../core/models/user.model';
                       <div class="agent-card-row"><span>Téléphone</span><span>{{ selectedAgent()!.numero }}</span></div>
                     </div>
                   </div>
+
+                  @if (agentOpenInterventions().length > 0) {
+                    <div class="open-interv-alert">
+                      <div class="open-interv-title">
+                        <mat-icon>report</mat-icon>
+                        Cet agent a déjà {{ agentOpenInterventions().length > 1 ? agentOpenInterventions().length + ' interventions' : 'une intervention' }} en cours
+                      </div>
+                      <div class="day-history-list">
+                        @for (h of agentOpenInterventions(); track h.id) {
+                          <div class="day-history-row">
+                            <mat-icon class="dh-icon">event</mat-icon>
+                            <span class="dh-time">{{ h.dateDebut | date:'dd/MM HH:mm' }}</span>
+                            <span class="dh-type">{{ h.type }}</span>
+                            <mat-icon class="dh-sep">arrow_forward</mat-icon>
+                            <mat-icon class="dh-tech-icon">engineering</mat-icon>
+                            <span class="dh-tech">{{ h.technicienNom || 'Non assigné' }}</span>
+                            <span class="dh-statut statut-{{ sClass(h.statut) }}">{{ h.statut }}</span>
+                          </div>
+                        }
+                      </div>
+                      <div class="open-interv-hint">Vérifiez qu'il ne s'agit pas du même problème avant d'affecter une nouvelle intervention.</div>
+                    </div>
+                  }
 
                   @if (agentDayHistory().length > 0) {
                     <div class="day-history-alert">
@@ -364,6 +388,13 @@ import { User } from '../../../core/models/user.model';
     </div>
   `,
   styles: [`
+    .open-interv-alert {
+      margin-top: 12px; border: 1.5px solid #e53935; background: #fdecea; border-radius: 10px; padding: 10px 12px;
+    }
+    .open-interv-title { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; color: #c62828; margin-bottom: 6px;
+      mat-icon { font-size: 20px; width: 20px; height: 20px; }
+    }
+    .open-interv-hint { font-size: 12px; color: #b71c1c; margin-top: 6px; }
     .subtitle { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
     .header-with-back { display: flex; align-items: center; gap: 8px; }
 
@@ -509,6 +540,7 @@ export class AssignInterventionComponent implements OnInit {
   private agentSvc        = inject(AgentService);
   private userSvc         = inject(UserService);
   private settingsSvc     = inject(SettingsService);
+  private confirmSvc      = inject(ConfirmService);
   private auth            = inject(AuthService);
   private route           = inject(ActivatedRoute);
   private router          = inject(Router);
@@ -535,10 +567,17 @@ export class AssignInterventionComponent implements OnInit {
   private prefillNotifId: string | null = null;
   selectedAgent = signal<Agent | undefined>(undefined);
 
+  /** Interventions encore ouvertes pour l'agent choisi (alerte doublon). */
+  agentOpenInterventions = computed(() =>
+    this.interventionSvc.getAgentOpenInterventions(this.selectedAgent()?.id, this.editId() ?? undefined)
+  );
+
   agentDayHistory = computed(() => {
     const agent = this.selectedAgent();
     if (!agent) return [];
-    return this.interventionSvc.getAgentSameDayInterventions(agent.id, this.editId() ?? undefined);
+    const open = new Set(this.agentOpenInterventions().map(i => i.id));
+    return this.interventionSvc.getAgentSameDayInterventions(agent.id, this.editId() ?? undefined)
+      .filter(i => !open.has(i.id));
   });
   filteredAgents = signal<Agent[]>([]);
   private allAgents: Agent[] = [];
@@ -693,6 +732,15 @@ export class AssignInterventionComponent implements OnInit {
 
   async onSubmit(): Promise<void> {
     if (this.form.invalid || !this.selectedAgent()) { this.form.markAllAsTouched(); return; }
+    const open = this.agentOpenInterventions();
+    if (!this.editMode() && open.length) {
+      const detail = open.map(i => `• ${i.type} — ${i.statut}${i.technicienNom ? ' (' + i.technicienNom + ')' : ''}`).join('\n');
+      const ok = await this.confirmSvc.ask(
+        `${this.selectedAgent()!.nomAgent} a déjà ${open.length > 1 ? open.length + ' interventions' : 'une intervention'} en cours :\n${detail}\n\nAffecter quand même une nouvelle intervention ?`,
+        'Intervention déjà en cours', 'Affecter quand même'
+      );
+      if (!ok) return;
+    }
     this.saving.set(true);
     const v = this.form.value;
     const tech = this.techniciens().find(t => t.id === v.technicienId);

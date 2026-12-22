@@ -26,7 +26,29 @@ $agent = $stmt->fetch();
 if (!$agent) respond(404, ['error' => 'Lien invalide ou expiré']);
 
 if ($m === 'GET') {
-    respond(200, ['id' => trim($agent['id']), 'nomAgent' => $agent['nomAgent'], 'zone' => $agent['zone']]);
+    // Interventions déjà ouvertes pour cet agent : affichées sur la page de
+    // signalement pour éviter les doublons. On ne renvoie que le strict
+    // nécessaire (lien public) : type, statut, date, prénom du technicien.
+    $enCours = [];
+    try {
+        $st = $db->prepare(
+            'SELECT type, statut, "dateDebut" AS datedebut, "technicienNom" AS techniciennom
+             FROM interventions
+             WHERE trim("agentId") = ? AND statut IN (\'Assignée\', \'En cours\')
+             ORDER BY "dateDebut" DESC LIMIT 5'
+        );
+        $st->execute([trim($agent['id'])]);
+        foreach ($st->fetchAll() as $r) {
+            $tech = trim((string)($r['techniciennom'] ?? ''));
+            $enCours[] = [
+                'type'       => $r['type'],
+                'statut'     => $r['statut'],
+                'dateDebut'  => $r['datedebut'] ? date('c', strtotime($r['datedebut'])) : null,
+                'technicien' => $tech !== '' ? explode(' ', $tech)[0] : null,
+            ];
+        }
+    } catch (Throwable $e) { error_log('self-service enCours: ' . $e->getMessage()); }
+    respond(200, ['id' => trim($agent['id']), 'nomAgent' => $agent['nomAgent'], 'zone' => $agent['zone'], 'enCours' => $enCours]);
 }
 
 if ($m === 'POST') {

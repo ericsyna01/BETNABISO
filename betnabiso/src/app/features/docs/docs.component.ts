@@ -791,6 +791,17 @@ export class DocsComponent {
           tips: ['Le champ est facultatif ; la croix retire l\'agent.'],
         },
         {
+          id: 'nv-intervention-en-cours',
+          icon: 'report',
+          title: 'Alerte « intervention déjà en cours »',
+          content: 'Quand un agent a déjà une intervention ouverte (Assignée ou En cours), tout le monde en est averti pour éviter les doublons.',
+          tips: [
+            '<strong>Signalement par QR code</strong> : l\'agent voit « Vous avez déjà une intervention en cours » (type, technicien, date). Il peut quand même signaler une autre panne.',
+            '<strong>Affectations</strong> : la carte du signalement indique en rouge « Déjà une intervention en cours ».',
+            '<strong>Affecter</strong> : un encadré rouge apparaît dès que l\'agent est choisi, et une confirmation est demandée avant d\'affecter une nouvelle intervention.',
+          ],
+        },
+        {
           id: 'nv-permissions',
           icon: 'verified_user',
           title: 'Permissions pilotées par le super admin',
