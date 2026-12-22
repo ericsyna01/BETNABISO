@@ -1,9 +1,11 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from './auth.service';
+import { PushService } from './push.service';
 
 @Injectable({ providedIn: 'root' })
 export class PushNotificationService {
   private auth        = inject(AuthService);
+  private push        = inject(PushService);
   private permitted   = false;
 
   async requestPermission(): Promise<void> {
@@ -25,6 +27,8 @@ export class PushNotificationService {
   notifyIntervention(agentNom: string, type: string): void {
     const user = this.auth.currentUser();
     if (!user) return;
+    // Le serveur envoie déjà une notification push : pas de doublon.
+    if (this.push.subscribed()) return;
     this.notify(
       'Nouvelle intervention assignée',
       `${type} — ${agentNom}`

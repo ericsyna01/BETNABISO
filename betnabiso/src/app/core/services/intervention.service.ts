@@ -26,8 +26,40 @@ export class InterventionService {
     this.loadFromApi();
     this.loadTechMonthlyStats();
     this.sseSvc.dataUpdate$.subscribe(type => {
-      if (type === 'interventions') { this.loadFromApi(); this.loadTechMonthlyStats(); }
+      if (type === 'interventions') { this.loadChanges(); this.loadTechMonthlyStats(); }
+      if (type === 'interventions_deleted') { this.loadFromApi(); this.loadTechMonthlyStats(); }
     });
+    // Resynchronisation complète périodique (suppressions manquées, réseau coupé…)
+    setInterval(() => this.loadFromApi(), 10 * 60 * 1000);
+  }
+
+  /** Date de la dernière modification connue (pour le chargement incrémental). */
+  private lastSync(): string | null {
+    let max = '';
+    for (const i of this._data()) if (i.updatedAt && i.updatedAt > max) max = i.updatedAt;
+    return max || null;
+  }
+
+  /**
+   * Chargement incrémental : ne récupère que les interventions modifiées depuis la
+   * dernière synchronisation, au lieu de toute la liste à chaque changement.
+   * Les techniciens/chauffeurs (petites listes, périmètre qui peut changer lors
+   * d'une réaffectation) gardent le rechargement complet.
+   */
+  async loadChanges(): Promise<void> {
+    const since = this.lastSync();
+    const scoped = this.auth.roles().every(r => r === 'technicien' || r === 'chauffeur');
+    if (!since || scoped) return this.loadFromApi();
+    try {
+      const changed = await firstValueFrom(
+        this.http.get<Intervention[]>(API, { params: { since } })
+      );
+      if (!changed.length) return;
+      const byId = new Map(this._data().map(i => [i.id, i]));
+      for (const c of changed) byId.set(c.id, c);
+      const merged = [...byId.values()].sort((a, b) => (b.dateDebut ?? '').localeCompare(a.dateDebut ?? ''));
+      this.saveLocal(merged);
+    } catch { /* garde les données en cache */ }
   }
 
   private readStorage(): Intervention[] {
@@ -44,6 +76,15 @@ export class InterventionService {
       const data = await firstValueFrom(this.http.get<Intervention[]>(API));
       if (JSON.stringify(data) !== JSON.stringify(this._data())) this.saveLocal(data);
     } catch { /* utiliser localStorage si indisponible */ }
+  }
+
+  /** Rattache un signalement QR de l'agent à une intervention déjà ouverte. */
+  async rattacherSignalement(interventionId: string, notifId: string): Promise<Intervention> {
+    const updated = await firstValueFrom(
+      this.http.post<Intervention>(`${API}/${interventionId}?action=rattacher`, { notifId })
+    );
+    this.saveLocal(this._data().map(i => i.id === interventionId ? updated : i));
+    return updated;
   }
 
   async loadTechMonthlyStats(): Promise<void> {

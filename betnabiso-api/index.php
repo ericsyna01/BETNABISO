@@ -40,6 +40,7 @@ match ($resource) {
     'outils'        => require __DIR__ . '/routes/outils.php',
     'agenda'        => require __DIR__ . '/routes/agenda.php',
     'settings'      => require __DIR__ . '/routes/settings.php',
+    'push'          => require __DIR__ . '/routes/push.php',
     'sse'           => require __DIR__ . '/sse.php',
     default         => respond(404, ['error' => 'Ressource non trouvée']),
 };

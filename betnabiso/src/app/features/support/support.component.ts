@@ -412,8 +412,29 @@ import { AttenteBadgeComponent, AttenteFlowService, attenteARelancer } from '../
                       <audio [src]="n.audioUrl" controls class="signal-audio"></audio>
                     }
                     <div class="signal-actions">
+                      @if (agentOpen(n.agentId); as open) {
+                        @if (open.length === 1) {
+                          <button mat-flat-button color="primary" class="signal-assign-btn"
+                                  matTooltip="Ajouter ce signalement à l'intervention déjà en cours (pas de doublon)"
+                                  (click)="rattacher(n, open[0])">
+                            <mat-icon>link</mat-icon> Rattacher
+                          </button>
+                        } @else if (open.length > 1) {
+                          <button mat-flat-button color="primary" class="signal-assign-btn" [matMenuTriggerFor]="rattMenu">
+                            <mat-icon>link</mat-icon> Rattacher…
+                          </button>
+                          <mat-menu #rattMenu="matMenu">
+                            @for (o of open; track o.id) {
+                              <button mat-menu-item (click)="rattacher(n, o)">
+                                <mat-icon>assignment</mat-icon>
+                                {{ o.type }} — {{ o.statut }}{{ o.technicienNom ? ' (' + o.technicienNom + ')' : '' }}
+                              </button>
+                            }
+                          </mat-menu>
+                        }
+                      }
                       <button mat-stroked-button color="primary" class="signal-assign-btn" (click)="assignerSignalement(n)">
-                        <mat-icon>engineering</mat-icon> Assigner
+                        <mat-icon>engineering</mat-icon> {{ agentOpen(n.agentId).length ? 'Nouvelle' : 'Assigner' }}
                       </button>
                       <button mat-icon-button matTooltip="Marquer traité" (click)="traiterSignalement(n)">
                         <mat-icon>check</mat-icon>
@@ -677,6 +698,23 @@ export class SupportComponent {
 
   agentOpen(agentId?: string | null) {
     return this.interventionSvc.getAgentOpenInterventions(agentId);
+  }
+
+  /** Rattache le signalement à une intervention ouverte du même agent (pas de doublon). */
+  async rattacher(n: { id: string; agentNom?: string | null }, i: Intervention): Promise<void> {
+    const ok = await this.confirmSvc.ask(
+      `Rattacher ce signalement à l'intervention en cours de ${i.agentNom} (${i.type}${i.technicienNom ? ', ' + i.technicienNom : ''}) ?\n\n` +
+      `Aucune nouvelle intervention n'est créée : le message est ajouté au suivi et le technicien est prévenu.`,
+      'Rattacher le signalement', 'Rattacher'
+    );
+    if (!ok) return;
+    try {
+      await this.interventionSvc.rattacherSignalement(i.id, n.id);
+      await this.notifSvc.loadFromApi();
+      this.snack.open('Signalement rattaché à l\'intervention en cours', 'OK', { duration: 2500, panelClass: 'success-snack' });
+    } catch (e: any) {
+      this.snack.open(e?.error?.error ?? 'Impossible de rattacher le signalement', 'Fermer', { duration: 4000, panelClass: 'error-snack' });
+    }
   }
 
   assignerSignalement(n: { id: string; agentId?: string; message: string; photoUrl?: string | null; audioUrl?: string | null }): void {

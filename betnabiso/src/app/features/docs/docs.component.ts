@@ -791,6 +791,41 @@ export class DocsComponent {
           tips: ['Le champ est facultatif ; la croix retire l\'agent.'],
         },
         {
+          id: 'nv-suivi-agent',
+          icon: 'track_changes',
+          title: 'Suivi du signalement pour l\'agent',
+          content: 'En rouvrant son lien QR, l\'agent voit où en sont ses demandes des 7 derniers jours : <strong>Reçu → Technicien assigné → En cours → Terminé</strong>, avec le prénom du technicien. Moins d\'appels au support pour « où en est ma panne ? ».',
+        },
+        {
+          id: 'nv-push',
+          icon: 'notifications_active',
+          title: 'Notifications push sur téléphone',
+          content: 'Un bandeau « Activer les notifications » propose de recevoir une alerte, <strong>même application fermée</strong>.',
+          tips: [
+            'Technicien : alerte dès qu\'une intervention lui est affectée ou réaffectée, et quand un agent relance son intervention.',
+            'Chauffeur : alerte quand un transport lui est confié.',
+            'À activer une fois par appareil (téléphone, ordinateur). Sur l\'application Android, installer la dernière version de l\'APK.',
+            'Bandeau masqué par erreur ? Il réapparaît après 7 jours ; on peut aussi autoriser les notifications dans les réglages du navigateur.',
+          ],
+        },
+        {
+          id: 'nv-rattacher',
+          icon: 'link',
+          title: 'Rattacher un signalement à une intervention en cours',
+          content: 'Quand l\'agent signale à nouveau un problème déjà pris en charge, le support clique <strong>Rattacher</strong> sur la carte du signalement (page Affectations) au lieu de créer un doublon.',
+          tips: [
+            'Le message de l\'agent est ajouté au suivi de l\'intervention ; photo et message vocal sont repris s\'il n\'y en avait pas.',
+            'Le technicien est prévenu (notification + push) et l\'intervention affiche le badge orange « Relancé ».',
+            'Cliquer sur le badge ouvre le suivi complet de l\'intervention.',
+          ],
+        },
+        {
+          id: 'nv-chargement',
+          icon: 'bolt',
+          title: 'Chargement plus rapide des interventions',
+          content: 'Après le premier chargement, l\'application ne récupère plus que les interventions qui ont changé, au lieu de toute la liste à chaque modification. Une resynchronisation complète a lieu toutes les 10 minutes.',
+        },
+        {
           id: 'nv-intervention-en-cours',
           icon: 'report',
           title: 'Alerte « intervention déjà en cours »',

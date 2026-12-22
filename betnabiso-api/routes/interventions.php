@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../platform-settings.php';
+require_once __DIR__ . '/../push.php';
 $current = requireAuth();
 $m       = method();
 $db      = getDB();
@@ -19,6 +20,16 @@ try {
         if (!$db->query("SHOW COLUMNS FROM interventions LIKE 'signalementNotifId'")->fetch()) {
             $db->exec('ALTER TABLE interventions ADD COLUMN signalementNotifId VARCHAR(64)');
         }
+    }
+} catch (Throwable $e) {}
+
+// Migration défensive : nombre de signalements QR rattachés à une intervention
+// déjà ouverte (l'agent a relancé au lieu de créer un doublon).
+try {
+    if (DB_DRIVER === 'pgsql') {
+        $db->exec('ALTER TABLE interventions ADD COLUMN IF NOT EXISTS "nbRelances" INT DEFAULT 0');
+    } elseif (!$db->query("SHOW COLUMNS FROM interventions LIKE 'nbRelances'")->fetch()) {
+        $db->exec('ALTER TABLE interventions ADD COLUMN nbRelances INT DEFAULT 0');
     }
 } catch (Throwable $e) {}
 
@@ -132,6 +143,7 @@ function formatInterv(array $i): array {
         'viasignalement'=>'viaSignalement','signalementnotifid'=>'signalementNotifId','audiomessage'=>'audioMessage',
         'attentemotif'=>'attenteMotif','attentenote'=>'attenteNote',
         'attentedepuis'=>'attenteDepuis','attentemaj'=>'attenteMaj',
+        'nbrelances'=>'nbRelances',
     ];
     // Ajout dynamique de la clé lowercase pour deplacementTermine (MySQL retourne tout en minuscules)
     $camel[strtolower('deplacementTermine')] = 'deplacementTermine';
@@ -156,6 +168,7 @@ function formatInterv(array $i): array {
         if (isset($out[$f]) && $out[$f] === '') $out[$f] = null;
     }
     if (isset($out['duree'])) $out['duree'] = $out['duree'] ? (int)$out['duree'] : null;
+    $out['nbRelances'] = (int)($out['nbRelances'] ?? 0);
     return $out;
 }
 
@@ -224,7 +237,8 @@ if ($m === 'GET') {
     // infos de l'intervention pour analyser l'évolution des motifs.
     if ($action === 'attentes') {
         requireRole(['superadmin', 'admin', 'support'], $current);
-        $where = []; $vals = [];
+        // Seuls les rapports d'attente et les reprises (pas les signalements rattachés).
+        $where = ["s.type IN ('attente', 'reprise')"]; $vals = [];
         if ($current['role'] === 'admin' && !empty($current['zone'])) {
             $where[] = 'LOWER(i."agentZone") = LOWER(?)'; $vals[] = $current['zone'];
         }
@@ -327,6 +341,12 @@ if ($m === 'GET') {
     }
     if ($df = param('dateDebut')) { $where[] = '"dateDebut" >= ?'; $vals[] = $df; }
     if ($dt = param('dateFin'))   { $where[] = '"dateDebut" <= ?'; $vals[] = $dt . ' 23:59:59'; }
+    // Chargement incrémental : seulement ce qui a changé depuis la dernière
+    // synchronisation du client (marge de 5 s pour les écritures simultanées).
+    if ($since = param('since')) {
+        $ts = strtotime($since);
+        if ($ts !== false) { $where[] = '"updatedAt" >= ?'; $vals[] = date('Y-m-d H:i:s', $ts - 5); }
+    }
     $sql  = 'SELECT * FROM interventions' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY "dateDebut" DESC';
     $stmt = $db->prepare($sql);
     $stmt->execute($vals);
@@ -431,6 +451,13 @@ if ($m === 'POST') {
             ]);
         } catch (Exception $e) {}
         publishEvent('notifications');
+        if (trim((string)$techId) !== trim($current['user_id'])) {
+            queuePush($techId, [
+                'title' => 'Nouvelle intervention' . (($b['priorite'] ?? '') === 'Urgente' ? ' URGENTE' : ''),
+                'body'  => trim(($b['type'] ?? '') . ' — ' . ($b['agentNom'] ?? 'agent')),
+                'url'   => '/interventions', 'tag' => 'interv-' . $newId,
+            ]);
+        }
     }
     publishEvent('interventions');
     respond(201, $created);
@@ -559,6 +586,7 @@ if ($m === 'PATCH' && $id) {
             $current['user_id'], $current['prenom'] . ' ' . $current['nom'],
             'Assignée', $b['priorite'] ?? 'Normale', toTsDate($b['datePlanifiee'] ?? null), $id,
         ]);
+        $pushAffectation = $b['technicienId'] ?? null;
     } elseif ($action === 'reassign') {
         requireRole(['superadmin', 'admin', 'support'], $current);
         enforceInterventionZone($current, $interventionZone);
@@ -624,6 +652,7 @@ if ($m === 'PATCH' && $id) {
         // affectation, et non depuis l'affectation d'origine.
         $db->prepare('UPDATE interventions SET "technicienId"=?,"technicienNom"=?,statut=?,"assignedAt"=NOW() WHERE id=?')
            ->execute([$b['technicienId'], $b['technicienNom'], 'Assignée', $id]);
+        $pushAffectation = $b['technicienId'] ?? null;
     } elseif ($action === 'deplacement') {
         /* Bloquer si un déplacement est déjà en cours ou validé */
         $chk = $db->prepare('SELECT "deplacementRequis" AS deplacementrequis, "deplacementValide" AS deplacementvalide, "chauffeurId" AS chauffeurid FROM interventions WHERE id=?');
@@ -661,6 +690,73 @@ if ($m === 'PATCH' && $id) {
         $db->prepare(
             'UPDATE interventions SET "deplacementValide"=1,"deplacementValideBy"=?,"deplacementValideAt"=NOW(),"chauffeurId"=?,"chauffeurNom"=? WHERE id=?'
         )->execute([$current['prenom'] . ' ' . $current['nom'], $b['chauffeurId'] ?? null, $b['chauffeurNom'] ?? null, $id]);
+        $pushChauffeur = $b['chauffeurId'] ?? null;
+    } elseif ($action === 'rattacher') {
+        // Rattache un signalement QR de l'agent à une intervention déjà ouverte,
+        // au lieu de créer un doublon. Le signalement est marqué traité de façon
+        // atomique (même verrou que la création depuis un signalement).
+        requireRole(['superadmin', 'admin', 'support'], $current);
+        enforceInterventionZone($current, $interventionZone);
+        $notifId = trim((string)($b['notifId'] ?? ''));
+        $iv = $db->prepare('SELECT "agentId" AS agentid, statut, "technicienId" AS technicienid, type, "agentNom" AS agentnom,
+                                   "pieceJointe" AS piecejointe, "audioMessage" AS audiomessage FROM interventions WHERE id = ?');
+        $iv->execute([$id]);
+        $ivRow = $iv->fetch();
+        if (!in_array($ivRow['statut'] ?? '', ['Assignée', 'En cours'], true)) {
+            respond(409, ['error' => "L'intervention n'est plus ouverte"]);
+        }
+        $nt = $db->prepare("SELECT message, \"agentId\" AS agentid, photourl, audiourl, \"createdAt\" AS createdat
+                            FROM notifications WHERE id = ? AND type = 'signalement_panne'");
+        try { $nt->execute([$notifId]); $ntRow = $nt->fetch(); }
+        catch (Throwable $e) {
+            // Selon la base, les colonnes photo/audio peuvent être en camelCase.
+            $nt = $db->prepare("SELECT message, \"agentId\" AS agentid, \"createdAt\" AS createdat FROM notifications WHERE id = ? AND type = 'signalement_panne'");
+            $nt->execute([$notifId]); $ntRow = $nt->fetch();
+        }
+        if (!$ntRow) respond(404, ['error' => 'Signalement introuvable']);
+        if (trim((string)$ntRow['agentid']) !== trim((string)$ivRow['agentid'])) {
+            respond(400, ['error' => "Ce signalement ne concerne pas le même agent"]);
+        }
+        $claim = $db->prepare("UPDATE notifications SET statut = 'traitée' WHERE id = ? AND statut != 'traitée'");
+        $claim->execute([$notifId]);
+        if ($claim->rowCount() === 0) respond(409, ['error' => 'Ce signalement a déjà été pris en charge']);
+
+        $photo = $ntRow['photourl'] ?? null;
+        $audio = $ntRow['audiourl'] ?? null;
+        $note  = mb_substr((string)$ntRow['message'], 0, 1000);
+        $db->prepare(
+            'INSERT INTO intervention_suivis (id, "interventionId", "auteurId", "auteurNom", type, motif, note, "createdAt")
+             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())'
+        )->execute([bin2hex(random_bytes(16)), $id, trim($current['user_id']),
+                    $current['prenom'] . ' ' . $current['nom'], 'signalement', null, $note]);
+        // Photo / message vocal du nouveau signalement : repris s'il n'y en avait pas.
+        if ($photo && empty($ivRow['piecejointe'])) {
+            $db->prepare('UPDATE interventions SET "pieceJointe" = ? WHERE id = ?')->execute([$photo, $id]);
+        }
+        if ($audio && empty($ivRow['audiomessage'])) {
+            $db->prepare('UPDATE interventions SET "audioMessage" = ? WHERE id = ?')->execute([$audio, $id]);
+        }
+        $db->prepare('UPDATE interventions SET "nbRelances" = COALESCE("nbRelances", 0) + 1 WHERE id = ?')->execute([$id]);
+        auditLog($db, $current, 'RATTACHER', $id, "signalement=$notifId");
+        if (!empty($ivRow['technicienid'])) {
+            try {
+                $db->prepare(
+                    'INSERT INTO notifications (id, type, "agentId", "agentNom", "technicienId", "interventionId", "requestedById", "requestedByNom", "requestedByRole", message, statut)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    bin2hex(random_bytes(16)), 'signalement_rattache', $ivRow['agentid'], $ivRow['agentnom'],
+                    trim($ivRow['technicienid']), $id, $current['user_id'], $current['prenom'] . ' ' . $current['nom'],
+                    $current['role'], 'Nouveau signalement de ' . ($ivRow['agentnom'] ?? "l'agent") . ' rattaché à votre intervention : ' . mb_substr($note, 0, 200),
+                    'non_lue',
+                ]);
+            } catch (Throwable $e) {}
+            queuePush($ivRow['technicienid'], [
+                'title' => "L'agent a relancé son intervention",
+                'body'  => ($ivRow['agentnom'] ?? 'Agent') . ' — ' . mb_substr($note, 0, 120),
+                'url'   => '/interventions', 'tag' => 'interv-' . $id,
+            ]);
+        }
+        publishEvent('notifications');
     } elseif ($action === 'refuser-deplacement') {
         requireRole(['superadmin', 'admin'], $current);
         enforceInterventionZone($current, $interventionZone);
@@ -694,8 +790,23 @@ if ($m === 'PATCH' && $id) {
     $db->prepare('UPDATE interventions SET "updatedAt" = NOW() WHERE id = ?')->execute([$id]);
     $stmt = $db->prepare('SELECT * FROM interventions WHERE id = ?');
     $stmt->execute([$id]);
+    $updated = formatInterv($stmt->fetch());
+    if (!empty($pushAffectation) && trim((string)$pushAffectation) !== trim($current['user_id'])) {
+        queuePush($pushAffectation, [
+            'title' => 'Intervention affectée' . (($updated['priorite'] ?? '') === 'Urgente' ? ' URGENTE' : ''),
+            'body'  => trim(($updated['type'] ?? '') . ' — ' . ($updated['agentNom'] ?? 'agent')),
+            'url'   => '/interventions', 'tag' => 'interv-' . $id,
+        ]);
+    }
+    if (!empty($pushChauffeur)) {
+        queuePush($pushChauffeur, [
+            'title' => 'Nouveau transport',
+            'body'  => 'Déplacement validé pour ' . ($updated['agentNom'] ?? 'un agent') . ' — technicien ' . ($updated['technicienNom'] ?? ''),
+            'url'   => '/chauffeur', 'tag' => 'transport-' . $id,
+        ]);
+    }
     publishEvent('interventions');
-    respond(200, formatInterv($stmt->fetch()));
+    respond(200, $updated);
 }
 
 if ($m === 'DELETE' && $id) {
@@ -714,6 +825,7 @@ if ($m === 'DELETE' && $id) {
     }
     $db->prepare('DELETE FROM interventions WHERE id = ?')->execute([$id]);
     auditLog($db, $current, 'DELETE', $id);
+    publishEvent('interventions_deleted');
     respond(200, ['message' => 'Intervention supprimée']);
 }
 

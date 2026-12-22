@@ -4,6 +4,9 @@ export type InterventionType = string;
 export type InterventionPriorite = 'Haute' | 'Normale' | 'Basse';
 
 export interface Intervention {
+  /** Nombre de signalements QR de l'agent rattachés à cette intervention (relances). */
+  nbRelances?: number;
+  updatedAt?: string;
   id: string;
   agentId: string;
   agentNom: string;
@@ -63,7 +66,7 @@ export interface InterventionSuivi {
   id: string;
   auteurId: string;
   auteurNom: string | null;
-  type: 'attente' | 'reprise';
+  type: 'attente' | 'reprise' | 'signalement';
   motif: AttenteMotif | null;
   note: string | null;
   createdAt: string;

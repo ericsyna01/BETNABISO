@@ -1,4 +1,4 @@
-const CACHE_NAME = 'betnabiso-v1';
+const CACHE_NAME = 'betnabiso-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -55,4 +55,39 @@ self.addEventListener('fetch', event => {
         });
       })
   );
+});
+
+// ── Notifications push ────────────────────────────────────────────────────────
+// Le serveur envoie {title, body, url, tag} chiffré ; on l'affiche même si
+// l'application est fermée.
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
+  const title = data.title || 'BETNABISO';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || '',
+    icon: '/logo.png',
+    badge: '/logo.png',
+    tag: data.tag || 'betnabiso',
+    renotify: true,
+    vibrate: [200, 100, 200],
+    data: { url: data.url || '/' },
+  }));
+});
+
+// Clic sur la notification : ramène l'application au premier plan sur la bonne page.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if (w.url.startsWith(self.location.origin)) {
+        await w.focus();
+        if ('navigate' in w) { try { await w.navigate(target); } catch {} }
+        return;
+      }
+    }
+    await self.clients.openWindow(target);
+  })());
 });

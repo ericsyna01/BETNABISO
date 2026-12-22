@@ -112,7 +112,7 @@ interface SuiviDialogData { intervention: Intervention; canEdit: boolean }
   standalone: true,
   imports: [DatePipe, MatDialogModule, MatButtonModule, MatIconModule],
   template: `
-    <h2 mat-dialog-title class="as-title"><mat-icon>history</mat-icon> Suivi de l'attente</h2>
+    <h2 mat-dialog-title class="as-title"><mat-icon>history</mat-icon> {{ data.intervention.attenteMotif ? 'Suivi de l\u2019attente' : 'Suivi de l\u2019intervention' }}</h2>
     <mat-dialog-content>
       <p class="as-agent">{{ data.intervention.agentNom }} · {{ data.intervention.technicienNom }}</p>
       @if (loading()) {
@@ -124,10 +124,10 @@ interface SuiviDialogData { intervention: Intervention; canEdit: boolean }
       } @else {
         <ol class="as-list">
           @for (s of suivis(); track s.id) {
-            <li class="as-item" [class.reprise]="s.type === 'reprise'">
+            <li class="as-item" [class.reprise]="s.type === 'reprise'" [class.signal]="s.type === 'signalement'">
               <div class="as-head">
-                <mat-icon>{{ s.type === 'reprise' ? 'play_circle' : 'pause_circle' }}</mat-icon>
-                <strong>{{ s.type === 'reprise' ? 'Intervention reprise' : label(s.motif) }}</strong>
+                <mat-icon>{{ s.type === 'reprise' ? 'play_circle' : s.type === 'signalement' ? 'campaign' : 'pause_circle' }}</mat-icon>
+                <strong>{{ s.type === 'reprise' ? 'Intervention reprise' : s.type === 'signalement' ? 'Nouveau signalement de l\u2019agent' : label(s.motif) }}</strong>
               </div>
               @if (s.note) { <p class="as-note">{{ s.note }}</p> }
               <div class="as-meta">{{ s.auteurNom }} · {{ s.createdAt | date:'dd/MM/yy HH:mm' }}</div>
@@ -148,6 +148,8 @@ interface SuiviDialogData { intervention: Intervention; canEdit: boolean }
     </mat-dialog-actions>
   `,
   styles: [`
+    .as-item.signal { border-left-color: #ef6c00 !important; }
+    .as-item.signal .as-head mat-icon { color: #ef6c00; }
     :host { display: block; max-width: 520px; }
     .as-title { display: flex; align-items: center; gap: 8px; mat-icon { color: #2a5fa0; } }
     .as-agent { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
@@ -234,8 +236,17 @@ export class AttenteFlowService {
         @if (aRelancer()) { <span class="att-relance">À mettre à jour</span> }
       </button>
     }
+    @if (intervention.nbRelances) {
+      <button type="button" class="att-badge relance-agent"
+              matTooltip="L'agent a de nouveau signalé le problème : voir le suivi"
+              (click)="$event.stopPropagation(); flow.ouvrirSuivi(intervention, canEdit)">
+        <mat-icon>campaign</mat-icon>
+        <span>Relancé{{ intervention.nbRelances > 1 ? ' ×' + intervention.nbRelances : '' }}</span>
+      </button>
+    }
   `,
   styles: [`
+    .att-badge.relance-agent { background: #fff3e0 !important; color: #e65100 !important; border-color: #ffb74d !important; }
     :host { display: contents; }
     .att-badge {
       display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 12px;

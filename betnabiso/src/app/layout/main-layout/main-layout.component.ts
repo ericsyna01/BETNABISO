@@ -9,6 +9,7 @@ import { LayoutService } from '../../core/services/layout.service';
 import { SseService } from '../../core/services/sse.service';
 import { PresenceService } from '../../core/services/presence.service';
 import { PushNotificationService } from '../../core/services/push-notification.service';
+import { PushService } from '../../core/services/push.service';
 import { InterventionService } from '../../core/services/intervention.service';
 import { AuthService } from '../../core/services/auth.service';
 import { InactivityService } from '../../core/services/inactivity.service';
@@ -77,6 +78,15 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
           </div>
         }
 
+        @if (webPush.showBanner()) {
+          <div class="push-banner">
+            <mat-icon>notifications_active</mat-icon>
+            <span>Activez les notifications pour être alerté dès qu'une intervention vous est affectée, même application fermée.</span>
+            <button mat-flat-button color="primary" [disabled]="webPush.busy()" (click)="webPush.enable()">Activer</button>
+            <button mat-icon-button (click)="webPush.dismiss()" aria-label="Plus tard"><mat-icon>close</mat-icon></button>
+          </div>
+        }
+
         <main class="layout-content">
           <router-outlet></router-outlet>
         </main>
@@ -85,6 +95,15 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
     <app-chat-panel></app-chat-panel>
   `,
   styles: [`
+    .push-banner {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin: 12px 24px 0; padding: 10px 14px; border-radius: 12px;
+      background: #e3f0fc; color: #1a3a5c; font-size: 13px;
+      mat-icon { color: #1565c0; }
+      span { flex: 1 1 240px; }
+    }
+    @media (max-width: 600px) { .push-banner { margin: 8px 8px 0; } }
+    :host-context(html.dark-mode) .push-banner { background: #1e3a52; color: #e2e8f0; }
     .layout {
       display: flex;
       min-height: 100vh;
@@ -216,6 +235,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
   `]
 })
 export class MainLayoutComponent implements OnInit, OnDestroy {
+  webPush = inject(PushService);
   layoutSvc      = inject(LayoutService);
   inactivitySvc  = inject(InactivityService);
   loadingSvc     = inject(LoadingService);
