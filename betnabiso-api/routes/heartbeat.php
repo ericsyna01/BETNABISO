@@ -47,6 +47,178 @@ if (DB_DRIVER === 'pgsql') {
     }
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+//  Contrôle à distance (heartbeat v2) — voir machine-control.php
+// ══════════════════════════════════════════════════════════════════════════
+require_once __DIR__ . '/../machine-control.php';
+$mcAction = param('action');
+
+if (in_array($mcAction, ['poll', 'script', 'command', 'commands', 'fleet', 'bulk-update'], true)) {
+    mcEnsureTables($db);
+}
+
+// ── Machine : récupère ses ordres et renvoie les résultats des précédents ──
+if ($m === 'POST' && $mcAction === 'poll') {
+    $agentId = trim((string)($b['agentId'] ?? ''));
+    $type    = (string)($b['type'] ?? '');
+    if (!mcHeartbeatKeyValid($b['key'] ?? null)) respond(403, ['error' => 'Clé invalide']);
+    if ($agentId === '' || strlen($agentId) > 100 || !in_array($type, ['caisse', 'serveur'], true)) {
+        respond(400, ['error' => 'Paramètres invalides']);
+    }
+    $version = substr(preg_replace('/[^0-9A-Za-z.\-]/', '', (string)($b['version'] ?? '')), 0, 20);
+
+    if (DB_DRIVER === 'pgsql') {
+        $db->prepare('INSERT INTO machine_scripts (agent_id, type, version, last_poll) VALUES (?, ?, ?, NOW())
+                      ON CONFLICT (agent_id, type) DO UPDATE SET version = EXCLUDED.version, last_poll = NOW()')
+           ->execute([$agentId, $type, $version]);
+    } else {
+        $db->prepare('INSERT INTO machine_scripts (agent_id, type, version, last_poll) VALUES (?, ?, ?, NOW())
+                      ON DUPLICATE KEY UPDATE version = VALUES(version), last_poll = NOW()')
+           ->execute([$agentId, $type, $version]);
+    }
+
+    // Résultats des ordres déjà reçus (exécuté / refusé / erreur)
+    $results = $b['results'] ?? [];
+    if (!is_array($results)) $results = [];
+    if (isset($results['id'])) $results = [$results];   // PowerShell peut envoyer un objet seul
+    foreach (array_slice($results, 0, 20) as $res) {
+        if (!is_array($res)) continue;
+        $st = in_array($res['status'] ?? '', ['done', 'failed', 'rejected'], true) ? $res['status'] : null;
+        if (!$st || empty($res['id'])) continue;
+        $db->prepare('UPDATE machine_commands SET status = ?, result = ?, done_at = NOW()
+                      WHERE id = ? AND agent_id = ? AND type = ? AND status IN (\'sent\', \'pending\')')
+           ->execute([$st, mb_substr((string)($res['message'] ?? ''), 0, 500), (string)$res['id'], $agentId, $type]);
+    }
+
+    $q = $db->prepare("SELECT * FROM machine_commands
+                       WHERE agent_id = ? AND type = ? AND status = 'pending' AND expires_at > NOW()
+                       ORDER BY created_at ASC LIMIT 5");
+    $q->execute([$agentId, $type]);
+    $out = [];
+    foreach ($q->fetchAll() as $c) {
+        $payload = json_decode((string)$c['payload'], true) ?: [];
+        $cmd = [
+            'id' => $c['id'], 'agentId' => $agentId, 'type' => $type, 'action' => $c['action'],
+            'delay' => (int)$c['delay_seconds'], 'expires' => strtotime($c['expires_at']),
+            'sha256' => $payload['sha256'] ?? '',
+        ];
+        $cmd['sig'] = mcSign($db, mcCommandMessage($cmd));
+        $out[] = $cmd;
+        $db->prepare("UPDATE machine_commands SET status = 'sent', delivered_at = NOW() WHERE id = ?")->execute([$c['id']]);
+    }
+    if ($out) publishEvent('machine_commands');
+    respond(200, ['commands' => $out, 'pollSeconds' => MC_POLL_SECONDS, 'serverTime' => time()]);
+}
+
+// ── Machine : télécharge le script à jour (après un ordre « update » signé) ──
+if ($m === 'POST' && $mcAction === 'script') {
+    if (!mcHeartbeatKeyValid($b['key'] ?? null)) respond(403, ['error' => 'Clé invalide']);
+    $s = mcScript($db);
+    respond(200, ['version' => $s['version'], 'sha256' => $s['sha256'], 'content' => base64_encode($s['content'])]);
+}
+
+// ── Plateforme : donner un ordre à une machine (super admin) ──
+if ($m === 'POST' && $mcAction === 'command') {
+    $current = requireAuth();
+    requireRole(['superadmin'], $current);
+    $agentId = trim((string)($b['agentId'] ?? ''));
+    $type    = (string)($b['type'] ?? '');
+    $action  = (string)($b['action'] ?? '');
+    $delay   = max(0, min(600, (int)($b['delay'] ?? 60)));
+    if (!in_array($type, ['caisse', 'serveur'], true) || !in_array($action, MC_ACTIONS, true)) {
+        respond(400, ['error' => 'Ordre invalide']);
+    }
+    $ag = $db->prepare('SELECT "nomAgent" AS nom FROM agents WHERE id = ?');
+    $ag->execute([$agentId]);
+    $agent = $ag->fetch();
+    if (!$agent) respond(404, ['error' => 'Agent introuvable']);
+
+    $sc = $db->prepare('SELECT version, last_poll FROM machine_scripts WHERE agent_id = ? AND type = ?');
+    $sc->execute([$agentId, $type]);
+    if (!$sc->fetch()) {
+        respond(409, ['error' => "Cette machine n'a pas encore le nouveau script (heartbeat v2) : mise à jour manuelle requise une fois."]);
+    }
+
+    $payload = [];
+    if ($action === 'update') $payload['sha256'] = mcScript($db)['sha256'];
+    if ($action === 'cancel') {
+        // Un arrêt pas encore récupéré par la machine est simplement annulé côté serveur.
+        $db->prepare("UPDATE machine_commands SET status = 'cancelled', done_at = NOW()
+                      WHERE agent_id = ? AND type = ? AND status = 'pending' AND action IN ('shutdown', 'restart')")
+           ->execute([$agentId, $type]);
+    }
+    $id = bin2hex(random_bytes(16));
+    $auteur = trim($current['prenom'] . ' ' . $current['nom']);
+    $db->prepare('INSERT INTO machine_commands (id, agent_id, type, action, delay_seconds, payload, status, created_by, expires_at)
+                  VALUES (?, ?, ?, ?, ?, ?, \'pending\', ?, ?)')
+       ->execute([$id, $agentId, $type, $action, $delay, json_encode($payload), $auteur, date('Y-m-d H:i:s', time() + MC_TTL_SECONDS)]);
+    try {
+        $db->prepare('INSERT INTO audit_logs (id,"userId","userNom","userRole",action,resource,"resourceId",details,"createdAt")
+                      VALUES (?,?,?,?,?,?,?,?,NOW())')
+           ->execute([bin2hex(random_bytes(16)), $current['user_id'], $auteur, $current['role'],
+                      'MACHINE_' . strtoupper($action), 'machine', $agentId,
+                      json_encode(['agent' => $agent['nom'], 'type' => $type, 'delai' => $delay], JSON_UNESCAPED_UNICODE)]);
+    } catch (Throwable $e) {}
+    publishEvent('machine_commands');
+    $r = $db->prepare('SELECT * FROM machine_commands WHERE id = ?');
+    $r->execute([$id]);
+    respond(201, mcFormat($r->fetch()));
+}
+
+// ── Plateforme : proposer la mise à jour du script à toutes les machines v2 ──
+if ($m === 'POST' && $mcAction === 'bulk-update') {
+    $current = requireAuth();
+    requireRole(['superadmin'], $current);
+    $s = mcScript($db);
+    $rows = $db->query("SELECT agent_id, type, version FROM machine_scripts")->fetchAll();
+    $auteur = trim($current['prenom'] . ' ' . $current['nom']);
+    $n = 0;
+    foreach ($rows as $r) {
+        if ($r['version'] === $s['version']) continue;
+        $db->prepare('INSERT INTO machine_commands (id, agent_id, type, action, delay_seconds, payload, status, created_by, expires_at)
+                      VALUES (?, ?, ?, \'update\', 0, ?, \'pending\', ?, ?)')
+           ->execute([bin2hex(random_bytes(16)), $r['agent_id'], $r['type'], json_encode(['sha256' => $s['sha256']]),
+                      $auteur, date('Y-m-d H:i:s', time() + 24 * 3600)]);
+        $n++;
+    }
+    respond(200, ['queued' => $n, 'version' => $s['version']]);
+}
+
+// ── Plateforme : historique des ordres + version du script d'un agent ──
+if ($m === 'GET' && $mcAction === 'commands') {
+    requireAuth();
+    $agentId = trim((string)param('agentId'));
+    $q = $db->prepare('SELECT * FROM machine_commands WHERE agent_id = ? ORDER BY created_at DESC LIMIT 20');
+    $q->execute([$agentId]);
+    $sc = $db->prepare('SELECT type, version, last_poll FROM machine_scripts WHERE agent_id = ?');
+    $sc->execute([$agentId]);
+    $scripts = ['caisse' => null, 'serveur' => null];
+    foreach ($sc->fetchAll() as $r) {
+        $scripts[$r['type']] = [
+            'version'  => $r['version'],
+            'lastPoll' => date('c', strtotime($r['last_poll'])),
+            'active'   => (time() - strtotime($r['last_poll'])) < 5 * MC_POLL_SECONDS,
+        ];
+    }
+    respond(200, [
+        'commands'      => array_map('mcFormat', $q->fetchAll()),
+        'scripts'       => $scripts,
+        'latestVersion' => mcScript($db)['version'],
+    ]);
+}
+
+// ── Plateforme : état du parc (versions du script) ──
+if ($m === 'GET' && $mcAction === 'fleet') {
+    requireAuth();
+    $latest = mcScript($db)['version'];
+    $rows = $db->query('SELECT version, COUNT(*) AS n FROM machine_scripts GROUP BY version')->fetchAll();
+    $parVersion = [];
+    foreach ($rows as $r) $parVersion[$r['version'] ?: '?'] = (int)$r['n'];
+    $total = (int)$db->query('SELECT COUNT(*) FROM machine_status')->fetchColumn();
+    respond(200, ['latestVersion' => $latest, 'parVersion' => $parVersion,
+                  'v2' => array_sum($parVersion), 'totalMachines' => $total]);
+}
+
 // ── POST : synchronisation groupée depuis le service de présence (VPS WebSocket) ──
 // Une seule requête, quel que soit le nombre de machines connectées en direct.
 // La détection de doublon (même agent connecté depuis deux IP différentes) est

@@ -2,6 +2,10 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatButtonModule } from '@angular/material/button';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { HeartbeatService, MachineFleet } from '../../../core/services/heartbeat.service';
+import { ConfirmService } from '../../../core/services/confirm.service';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { AutoInterventionRole, SettingsService } from '../../../core/services/settings.service';
 import { UserService } from '../../../core/services/user.service';
@@ -9,7 +13,7 @@ import { UserService } from '../../../core/services/user.service';
 @Component({
   selector: 'app-permissions',
   standalone: true,
-  imports: [MatCardModule, MatIconModule, MatSlideToggleModule, MatSnackBarModule],
+  imports: [MatCardModule, MatIconModule, MatSlideToggleModule, MatSnackBarModule, MatButtonModule, MatTooltipModule],
   template: `
     <div class="perm-page">
       <p class="perm-intro">
@@ -59,6 +63,32 @@ import { UserService } from '../../../core/services/user.service';
                             [disabled]="saving()"
                             (change)="setSuppression($event.checked)">
           </mat-slide-toggle>
+        </div>
+      </mat-card>
+
+      <!-- Parc de machines (contrôle à distance) -->
+      <mat-card class="perm-card">
+        <div class="perm-head">
+          <div class="perm-icon purple"><mat-icon>settings_remote</mat-icon></div>
+          <div class="perm-text">
+            <h3>Contrôle à distance des machines</h3>
+            <p>
+              Éteindre, redémarrer ou mettre à jour une caisse / un serveur depuis la fiche de l'agent
+              (réservé au super admin). Chaque machine doit d'abord recevoir une fois le nouveau script
+              (UPDATE_HEARTBEAT.bat) ; les mises à jour suivantes se font ensuite d'ici.
+            </p>
+            @if (fleet(); as f) {
+              <p class="perm-meta">
+                {{ f.v2 }} machine(s) sur {{ f.totalMachines }} avec le nouveau script ·
+                dernière version : v{{ f.latestVersion }}
+                @for (v of versions(); track v.k) { · v{{ v.k }} : {{ v.n }} }
+              </p>
+            }
+          </div>
+          <button mat-stroked-button [disabled]="saving() || !aMettreAJour()" (click)="bulkUpdate()"
+                  matTooltip="Envoie la nouvelle version signée à toutes les machines qui ont une version plus ancienne">
+            <mat-icon>system_update_alt</mat-icon> Tout mettre à jour
+          </button>
         </div>
       </mat-card>
 
@@ -112,6 +142,7 @@ import { UserService } from '../../../core/services/user.service';
       &.blue  { background: #e3f0fc; color: #1565c0; }
       &.green { background: #e6f4ea; color: #2e7d32; }
       &.red   { background: #fdecea; color: #c62828; }
+      &.purple { background: #ede7f6; color: #5e35b1; }
     }
     .perm-text { flex: 1; min-width: 0;
       h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: #1a3a5c; }
@@ -164,7 +195,33 @@ export class PermissionsComponent {
     { key: 'admin',      label: 'Admins',      icon: 'admin_panel_settings', desc: 'Créer une intervention à son propre nom' },
   ];
 
-  constructor() { this.settingsSvc.load(); }
+  private hb      = inject(HeartbeatService);
+  private confirm = inject(ConfirmService);
+  fleet = signal<MachineFleet | null>(null);
+  versions = computed(() => Object.entries(this.fleet()?.parVersion ?? {}).map(([k, n]) => ({ k, n })));
+  aMettreAJour = computed(() => {
+    const f = this.fleet();
+    if (!f) return 0;
+    return Object.entries(f.parVersion).filter(([v]) => v !== f.latestVersion).reduce((a, [, n]) => a + n, 0);
+  });
+
+  constructor() {
+    this.settingsSvc.load();
+    this.hb.getFleet().then(f => this.fleet.set(f)).catch(() => {});
+  }
+
+  async bulkUpdate(): Promise<void> {
+    const n = this.aMettreAJour();
+    if (!await this.confirm.ask(
+      `Envoyer la version v${this.fleet()?.latestVersion} du script à ${n} machine(s) ?\n\nChaque machine la télécharge, vérifie sa signature puis redémarre son heartbeat (quelques secondes).`,
+      'Mettre à jour les machines', 'Tout mettre à jour')) return;
+    try {
+      const r = await this.hb.bulkUpdate();
+      this.snack.open(`${r.queued} machine(s) vont se mettre à jour`, 'OK', { duration: 3500, panelClass: 'success-snack' });
+    } catch {
+      this.snack.open('Erreur : mise à jour non lancée', 'Fermer', { duration: 3500, panelClass: 'error-snack' });
+    }
+  }
 
   setAffectation(on: boolean): Promise<void> {
     return this.save({ affectationSuperadmin: on },

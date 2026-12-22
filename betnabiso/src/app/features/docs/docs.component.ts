@@ -791,6 +791,19 @@ export class DocsComponent {
           tips: ['Le champ est facultatif ; la croix retire l\'agent.'],
         },
         {
+          id: 'nv-machines-distance',
+          icon: 'settings_remote',
+          title: 'Éteindre / redémarrer une machine à distance',
+          content: 'Le super admin peut éteindre, redémarrer ou annuler l\'arrêt d\'une caisse ou d\'un serveur depuis la fiche de l\'agent (carte « État des machines » → <strong>Contrôle à distance</strong>).',
+          tips: [
+            'La personne sur place voit un avertissement (1 ou 5 minutes) avant l\'arrêt ; « Annuler l\'arrêt » l\'interrompt.',
+            'La machine exécute l\'ordre dans la minute et renvoie le résultat (Exécuté, Échec, Refusé…), visible sous les boutons.',
+            'Sécurité : seuls les ordres signés par la plateforme sont exécutés, et seulement éteindre / redémarrer / mettre à jour — aucune autre commande.',
+            '<strong>Activation</strong> : lancer une fois UPDATE_HEARTBEAT.bat sur chaque machine (via AnyDesk / TeamViewer). Les mises à jour suivantes se font depuis Administration › Permissions.',
+            'Les machines pas encore mises à jour gardent leur heartbeat normal ; le bouton indique « mise à jour manuelle requise ».',
+          ],
+        },
+        {
           id: 'nv-suivi-agent',
           icon: 'track_changes',
           title: 'Suivi du signalement pour l\'agent',

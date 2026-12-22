@@ -19,6 +19,7 @@ import { InterventionService } from '../../../core/services/intervention.service
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { HeartbeatService, AgentMachineStatus, formatMinutesAgo } from '../../../core/services/heartbeat.service';
+import { MachineRemoteComponent } from '../../../shared/components/machine-remote/machine-remote.component';
 import { SseService } from '../../../core/services/sse.service';
 import { Subscription } from 'rxjs';
 import * as QRCode from 'qrcode';
@@ -218,7 +219,7 @@ export class AgentQrDialogComponent implements OnInit {
   imports: [
     RouterLink, DatePipe, FormsModule, MatCardModule, MatButtonModule, MatIconModule,
     MatTabsModule, MatDividerModule, MatSnackBarModule, MatTableModule, MatTooltipModule,
-    MatDialogModule, MatFormFieldModule, MatInputModule, MatPaginatorModule
+    MatDialogModule, MatFormFieldModule, MatInputModule, MatPaginatorModule, MachineRemoteComponent
   ],
   template: `
     <div class="page-container">
@@ -445,6 +446,9 @@ export class AgentQrDialogComponent implements OnInit {
                         }
                       </div>
                     </div>
+                    @if (auth.isSuperadmin() && agent()) {
+                      <app-machine-remote [agentId]="agent()!.id" [agentNom]="agent()!.nomAgent"></app-machine-remote>
+                    }
                     <div class="mc-footer">
                       <mat-icon>autorenew</mat-icon><span>60s</span>
                       <span class="mc-sep">·</span>

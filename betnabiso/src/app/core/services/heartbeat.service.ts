@@ -26,6 +26,28 @@ export interface MachineSummary {
   longOnlineAgents:    number;
 }
 
+export type MachineType = 'caisse' | 'serveur';
+export type MachineAction = 'shutdown' | 'restart' | 'cancel' | 'update';
+
+export interface MachineCommand {
+  id: string; agentId: string; type: MachineType; action: MachineAction; delay: number;
+  status: 'pending' | 'sent' | 'done' | 'failed' | 'rejected' | 'cancelled' | 'expired';
+  result: string | null; createdBy: string | null;
+  createdAt: string; deliveredAt: string | null; doneAt: string | null;
+}
+
+export interface MachineScriptInfo { version: string | null; lastPoll: string; active: boolean; }
+
+export interface AgentMachineCommands {
+  commands: MachineCommand[];
+  scripts: { caisse: MachineScriptInfo | null; serveur: MachineScriptInfo | null };
+  latestVersion: string | null;
+}
+
+export interface MachineFleet {
+  latestVersion: string | null; parVersion: Record<string, number>; v2: number; totalMachines: number;
+}
+
 export function formatMinutesAgo(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
   const days  = Math.floor(minutes / 1440);
@@ -74,5 +96,22 @@ export class HeartbeatService {
     return firstValueFrom(
       this.http.get<Record<string, AgentMachineStatus>>(`${this.api}/all`)
     );
+  }
+
+  // ── Contrôle à distance (heartbeat v2) ──
+  async getCommands(agentId: string): Promise<AgentMachineCommands> {
+    return firstValueFrom(this.http.get<AgentMachineCommands>(this.api, { params: { action: 'commands', agentId } }));
+  }
+
+  async sendCommand(agentId: string, type: MachineType, action: MachineAction, delay = 60): Promise<MachineCommand> {
+    return firstValueFrom(this.http.post<MachineCommand>(`${this.api}?action=command`, { agentId, type, action, delay }));
+  }
+
+  async getFleet(): Promise<MachineFleet> {
+    return firstValueFrom(this.http.get<MachineFleet>(this.api, { params: { action: 'fleet' } }));
+  }
+
+  async bulkUpdate(): Promise<{ queued: number; version: string }> {
+    return firstValueFrom(this.http.post<{ queued: number; version: string }>(`${this.api}?action=bulk-update`, {}));
   }
 }
